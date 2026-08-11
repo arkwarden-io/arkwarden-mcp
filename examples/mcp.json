@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "infraweaver": {
+      "command": "npx",
+      "args": ["-y", "infraweaver-mcp"],
+      "env": {
+        "INFRAWEAVER_API_TOKEN": "iwvr_your_token_here",
+        "INFRAWEAVER_API_URL": "https://infraweaver.dev"
+      }
+    }
+  }
+}

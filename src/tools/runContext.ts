@@ -1,0 +1,93 @@
+/**
+ * infraweaver_run_context — the per-repo Cloud settings + plan for a connected repo.
+ *
+ * Wraps `GET /api/repo/{owner}/{repo}/run-context`. The raw endpoint also returns
+ * `apiToken` and (for repo-bound CI identities) `moduleCredentials` — both are
+ * SECRETS and are deliberately dropped here so an agent never sees them.
+ */
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import type { infraweaverClient } from "../api/client.js";
+import { encodeSegment } from "../api/client.js";
+import { fail, guard, ok, repoInputShape } from "./shared.js";
+
+interface RunContextResponse {
+  settings: unknown;
+  oss: boolean;
+  plan: string;
+  requiredControls: string[];
+}
+
+const outputShape = {
+  owner: z.string(),
+  repo: z.string(),
+  managed: z
+    .boolean()
+    .describe("true when the repo is Cloud-managed (not plain OSS)."),
+  plan: z
+    .string()
+    .describe("The org's billing plan (e.g. none, payg, team, enterprise)."),
+  requiredControls: z
+    .array(z.string())
+    .describe(
+      "Org-mandated crosswalk control ids an open finding on which fails CI.",
+    ),
+  settings: z
+    .unknown()
+    .describe("The repo's stored infraweaver settings, or null."),
+} as const;
+
+export function registerRunContext(
+  server: McpServer,
+  client: infraweaverClient,
+): void {
+  server.registerTool(
+    "infraweaver_run_context",
+    {
+      title: "infraweaver: repo run context",
+      description:
+        "Fetch a connected repository's infraweaver Cloud context: whether it is Cloud-managed, " +
+        "the org's billing plan, the org-mandated required compliance controls, and the repo's " +
+        "stored settings. Use this first to confirm a repo is connected before asking for findings " +
+        "or evidence. Requires INFRAWEAVER_API_TOKEN.",
+      inputSchema: repoInputShape,
+      outputSchema: outputShape,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    guard("infraweaver_run_context", async ({ owner, repo }) => {
+      const data = await client.getJson<RunContextResponse>({
+        path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/run-context`,
+        owner,
+        repo,
+      });
+
+      const structured = {
+        owner,
+        repo,
+        managed: data.oss === false,
+        plan: data.plan,
+        requiredControls: Array.isArray(data.requiredControls)
+          ? data.requiredControls
+          : [],
+        settings: data.settings ?? null,
+      };
+
+      if (typeof structured.plan !== "string") {
+        return fail(
+          "infraweaver Cloud returned an unrecognized run-context payload (no plan).",
+        );
+      }
+
+      const summary = [
+        `${owner}/${repo} — ${structured.managed ? "Cloud-managed" : "plain OSS (not connected)"}`,
+        `plan: ${structured.plan}`,
+        structured.requiredControls.length > 0
+          ? `required controls: ${structured.requiredControls.join(", ")}`
+          : "no org-required controls",
+      ].join(" · ");
+
+      return ok(summary, structured);
+    }),
+  );
+}

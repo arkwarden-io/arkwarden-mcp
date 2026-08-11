@@ -1,0 +1,167 @@
+# infraweaver-mcp
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [infraweaver Cloud](https://infraweaver.dev) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
+
+> This is the **Cloud** MCP server: it reads posture infraweaver already recorded in your account. It is complementary to the engine's local `infraweaver mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did infraweaver find, and is it compliant?"*; use `infraweaver mcp` to *scan/validate/plan* right now.
+
+## Tools
+
+| Tool | Auth | What it does |
+| --- | --- | --- |
+| `infraweaver_health_score` | none | Public Terraform Health Score (0–100) + posture for a **public** repo. |
+| `infraweaver_verify_evidence` | none (offline) | Recompute a bundle's hash and check its Ed25519 signature — no network. |
+| `infraweaver_verify_keyless` | none (network) | Verify a **keyless Sigstore** attestation (`.sigstore.json`): DSSE signature + Fulcio cert identity + Rekor log — proves *which workflow* signed, no key to distribute. |
+| `infraweaver_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
+| `infraweaver_findings` | org token | Open findings: severity, scanner, rule id, `file:line`, remediation state. |
+| `infraweaver_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
+| `infraweaver_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
+| `infraweaver_remediate` | org token (`remediate:write`) | **Write.** Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
+| `infraweaver_remediation_status` | org token (`remediate:write`) | Poll a dispatched remediation's lifecycle (requested → open → merged/…). |
+
+All tools are read-only **except `infraweaver_remediate`**, the single write path — it triggers a infraweaver fix run that OPENS a PR for a human (it never merges), and needs a token carrying the `remediate:write` scope plus the infraweaver GitHub App installed on the org. The two token-free tools work the moment the server starts; the rest need a token.
+
+## Requirements
+
+- Node.js ≥ 20.10
+- A infraweaver Cloud org token (`iwvr_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `infraweaver_evidence_export` additionally needs the `evidence:read` scope; `infraweaver_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the infraweaver GitHub App installed on the org.
+
+## Configuration
+
+Set via environment variables (see [`.env.example`](./.env.example)):
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `INFRAWEAVER_API_URL` | `https://infraweaver.dev` | Your Cloud base URL, no trailing slash (API served under `/api`). |
+| `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token. Optional at boot; required per-call for authenticated tools. |
+| `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). |
+| `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
+| `PORT` | `3010` | HTTP transport only. |
+| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required** (the server refuses to boot without it). |
+| `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. `/healthz` stays open. |
+| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | `127.0.0.1,localhost` | HTTP transport DNS-rebinding Host allow-list. |
+| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients). |
+| `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
+
+## Install & build
+
+```bash
+npm install
+npm run build
+```
+
+## Use it in an MCP client (stdio)
+
+**Claude Code:**
+
+```bash
+claude mcp add infraweaver \
+  -e INFRAWEAVER_API_TOKEN=iwvr_your_token \
+  -- npx -y infraweaver-mcp
+```
+
+**Cursor / Windsurf / any `mcp.json`** — see [`examples/mcp.json`](./examples/mcp.json):
+
+```json
+{
+  "mcpServers": {
+    "infraweaver": {
+      "command": "npx",
+      "args": ["-y", "infraweaver-mcp"],
+      "env": { "INFRAWEAVER_API_TOKEN": "iwvr_your_token" }
+    }
+  }
+}
+```
+
+Then ask your agent things like:
+
+- *"What's the Terraform health score for `hashicorp/terraform`?"* → `infraweaver_health_score`
+- *"List the critical and high findings for `acme/platform-core`."* → `infraweaver_findings`
+- *"Export the Cyber Essentials evidence and verify it offline."* → `infraweaver_evidence_export` → `infraweaver_verify_evidence`
+
+> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — the server ships infraweaver Cloud's published fingerprint(s) as built-in defaults, and you can add more via `expectedFingerprint` or `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (both *extend* the built-ins). When a fingerprint matches, the tool reports `provenanceConfirmed: true`; with no matching pin it returns `provenanceConfirmed: null` and flags the gap.
+
+## Run the hosted HTTP transport
+
+For remote or browser-based clients, run the Streamable HTTP transport:
+
+```bash
+npm run start:http          # listens on http://127.0.0.1:3010/mcp
+```
+
+It binds **loopback only** by default, ships with DNS-rebinding protection on by default, and keeps CORS off until you set `INFRAWEAVER_MCP_ALLOWED_ORIGINS`. A `Dockerfile` is included for hosting.
+
+The transport is **stateless**: every request is self-contained, so there is no `Mcp-Session-Id`, no initialize handshake to maintain, and no server→client SSE stream (`POST /mcp` is the only method; `GET`/`DELETE` answer `405`). Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. This also tracks where the protocol is going — the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog) removes protocol-level sessions outright. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
+
+To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0` **and** a bearer token — the server refuses to boot exposed-without-auth, because `/mcp` proxies infraweaver Cloud under this server's single org token:
+
+```bash
+INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0 \
+INFRAWEAVER_MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
+  npm run start:http
+```
+
+Clients then send `Authorization: Bearer <token>` on every `/mcp` request. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer; the bearer token is the minimum bar.)
+
+## Develop & test
+
+```bash
+npm run dev            # stdio server via tsx (no build step)
+npm run dev:http       # HTTP server via tsx
+npm test               # unit tests (node:test via tsx)
+npm run typecheck      # tsc --noEmit
+npm run inspector      # open the MCP Inspector against the stdio server
+```
+
+### MCP Inspector
+
+```bash
+npx -y @modelcontextprotocol/inspector npx -y infraweaver-mcp
+```
+
+Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
+
+## Troubleshooting
+
+- **"No INFRAWEAVER_API_TOKEN configured"** — the token-free tools still work; set the token for the rest.
+- **401 Unauthorized** — token is missing/expired/revoked. Mint a fresh one.
+- **402 Payment required** — a private repo (or a non-starter compliance framework) needs a paid plan.
+- **404 Not found** — the repo isn't connected to this org yet, or hasn't reported a run.
+- **"no public report" from `infraweaver_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
+- **Nothing shows in the client** — check the client's MCP server logs (this server logs to **stderr**; stdout is reserved for JSON-RPC).
+
+## Releasing
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please),
+driven by [Conventional Commits](https://www.conventionalcommits.org/):
+
+- `feat: …` → minor bump · `fix: …` → patch bump · `feat!:` / `BREAKING CHANGE:` →
+  (pre-1.0) minor bump. `chore:`/`test:` are hidden from the changelog.
+- On each push to `main`, the `release-please` workflow maintains a **release PR**
+  that bumps the version and updates `CHANGELOG.md`.
+- Merging that PR cuts a GitHub release + git tag, which triggers the guarded
+  **publish** job (`npm publish --provenance --access public`).
+
+Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret. The
+package on npmjs.com must have this repository's `release-please.yml` workflow
+configured as its trusted publisher, and the repo must be **public** (npm
+provenance uses the workflow's OIDC identity via `id-token: write`). The very
+first `0.1.0` publish is done manually (`npm publish --access public`) since a
+trusted publisher is configured on an existing package's settings page.
+
+## Security model
+
+- Almost entirely read-only. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
+- The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built.
+- `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`verified`) from **authenticity** (`provenanceConfirmed`) — a self-signed bundle can never read as authentic without a pinned fingerprint.
+- The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
+- The HTTP transport binds loopback by default and **refuses to boot** on a non-loopback interface without a bearer token (`INFRAWEAVER_MCP_AUTH_TOKEN`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
+
+## License
+
+Copyright © 2026 Gabriel Ignat.
+
+Licensed under the **GNU Affero General Public License v3.0 or later**
+(`AGPL-3.0-or-later`). This is network-copyleft: if you run a modified version of
+this server as a network service, you must offer its source to that service's
+users. See [LICENSE](./LICENSE) for the full text.

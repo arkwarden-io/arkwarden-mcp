@@ -1,0 +1,74 @@
+{
+  "name": "infraweaver-mcp",
+  "version": "0.1.0",
+  "description": "Model Context Protocol server for Infraweaver Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "terraform",
+    "infraweaver",
+    "compliance",
+    "evidence",
+    "security"
+  ],
+  "homepage": "https://github.com/infraweaver-io/infraweaver-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/infraweaver-io/infraweaver-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/infraweaver-io/infraweaver-mcp.git"
+  },
+  "license": "AGPL-3.0-or-later",
+  "author": "Gabriel Ignat",
+  "type": "module",
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "bin": {
+    "infraweaver-mcp": "dist/stdio.js",
+    "infraweaver-mcp-http": "dist/http.js"
+  },
+  "main": "dist/server.js",
+  "types": "dist/server.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "npm-shrinkwrap.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "dev": "tsx src/stdio.ts",
+    "dev:http": "tsx src/http.ts",
+    "start": "node dist/stdio.js",
+    "start:http": "node dist/http.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "typecheck:all": "npm run typecheck && npm run typecheck:tests",
+    "test": "tsx --test test/*.test.ts",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "fingerprint": "node scripts/derive-fingerprint.mjs",
+    "inspector": "npx -y @modelcontextprotocol/inspector tsx src/stdio.ts",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "express": "^5.2.1",
+    "sigstore": "^5.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.2.0",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2"
+  }
+}

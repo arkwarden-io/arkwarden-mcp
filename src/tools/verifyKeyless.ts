@@ -1,0 +1,113 @@
+/**
+ * infraweaver_verify_keyless — verify a KEYLESS (Sigstore) evidence attestation:
+ * the `.sigstore.json` bundle the engine emits alongside its evidence / VEX when
+ * keyless signing is on. Complements infraweaver_verify_evidence (Ed25519, offline,
+ * fingerprint-pinned): this checks a workflow-identity + transparency-log proof.
+ *
+ * It verifies the DSSE signature against the Sigstore trust root (fetched via
+ * TUF — this tool makes network calls, unlike the offline Ed25519 verify), pins
+ * the GitHub Actions OIDC issuer, and — when you supply them — asserts the signing
+ * workflow belongs to a repo and that the attestation's subject digest matches the
+ * evidence file you hold.
+ */
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import type { Bundle } from "sigstore";
+import { verifyKeylessBundle } from "../evidence/keylessVerify.js";
+import { fail, guard, ok } from "./shared.js";
+
+const outputShape = {
+  verified: z
+    .boolean()
+    .describe(
+      "DSSE signature valid, cert chains to the Sigstore root, Rekor inclusion holds, and every requested assertion matched.",
+    ),
+  issuer: z.string().nullable(),
+  identityUri: z
+    .string()
+    .nullable()
+    .describe("The exact workflow that signed (the cert SAN)."),
+  repoMatches: z.boolean().nullable(),
+  digestMatches: z.boolean().nullable(),
+  attestedDigest: z.string().nullable(),
+  artifactDigest: z.string().nullable(),
+  predicateType: z.string().nullable(),
+  issues: z.array(z.string()),
+} as const;
+
+const inputShape = {
+  bundle: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .describe(
+      "The Sigstore bundle to verify — the `.sigstore.json` file the engine wrote next to the evidence, as a JSON object or raw JSON string.",
+    ),
+  artifact: z
+    .string()
+    .optional()
+    .describe(
+      "The EXACT raw bytes of the evidence/VEX file the attestation covers (e.g. the contents of compliance/infraweaver-evidence.json). When supplied, the tool confirms the attestation's subject digest matches it.",
+    ),
+  owner: z
+    .string()
+    .optional()
+    .describe("Assert the signing workflow belongs to this repo owner."),
+  repo: z
+    .string()
+    .optional()
+    .describe("Assert the signing workflow belongs to this repo name."),
+  expectedIdentityUri: z
+    .string()
+    .optional()
+    .describe(
+      "Assert the EXACT signing identity (full cert SAN URI, e.g. https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main). Stricter than owner/repo.",
+    ),
+} as const;
+
+export function registerVerifyKeyless(server: McpServer): void {
+  server.registerTool(
+    "infraweaver_verify_keyless",
+    {
+      title: "infraweaver: verify keyless (Sigstore) attestation",
+      description:
+        "Verify a keyless Sigstore evidence attestation (the `.sigstore.json` the engine emits with keyless " +
+        "signing on). Proves the evidence was signed by a GitHub Actions workflow's ephemeral OIDC identity " +
+        "(Fulcio cert + Rekor transparency log) — no key or fingerprint to distribute. Pass owner/repo to assert " +
+        "the signing workflow belongs to a repo, and the raw evidence bytes to bind the attestation to the file " +
+        "you hold. Makes network calls (Sigstore TUF trust root). For the Ed25519 tier use infraweaver_verify_evidence.",
+      inputSchema: inputShape,
+      outputSchema: outputShape,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    guard(
+      "infraweaver_verify_keyless",
+      async ({ bundle, artifact, owner, repo, expectedIdentityUri }) => {
+        let parsed: Bundle;
+        if (typeof bundle === "string") {
+          try {
+            parsed = JSON.parse(bundle) as Bundle;
+          } catch {
+            return fail("The bundle string is not valid JSON.");
+          }
+        } else {
+          parsed = bundle as unknown as Bundle;
+        }
+
+        const result = await verifyKeylessBundle(parsed, {
+          ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
+          ...(owner ? { owner } : {}),
+          ...(repo ? { repo } : {}),
+          ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
+        });
+
+        const verdict = result.verified
+          ? `AUTHENTIC — signed by ${result.identityUri ?? "a GitHub Actions workflow"}` +
+            `${result.digestMatches ? " and binds the supplied evidence" : ""}.`
+          : "NOT VERIFIED — see issues.";
+        const detail =
+          result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
+        return ok(`${verdict}${detail}`, { ...result });
+      },
+    ),
+  );
+}

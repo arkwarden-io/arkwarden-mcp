@@ -1,0 +1,43 @@
+/**
+ * The infraweaver MCP server factory — transport-agnostic.
+ *
+ * Both entrypoints (stdio in `stdio.ts`, Streamable HTTP in `http.ts`) build a
+ * server here and then attach a transport. Keeping construction in one place is
+ * what lets the two transports expose an identical toolset.
+ */
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { infraweaverClient } from "./api/client.js";
+import type { Config } from "./config.js";
+import { loadConfig } from "./config.js";
+import { registerAllTools } from "./tools/index.js";
+import { SERVER_NAME, SERVER_VERSION } from "./version.js";
+
+export interface CreateServerOptions {
+  config?: Config;
+}
+
+export function createServer(options: CreateServerOptions = {}): McpServer {
+  const config = options.config ?? loadConfig();
+  const client = new infraweaverClient(config);
+
+  const server = new McpServer(
+    { name: SERVER_NAME, version: SERVER_VERSION },
+    {
+      instructions:
+        "Access to a repository's infraweaver Cloud posture. Use infraweaver_health_score " +
+        "for a quick public read (no token), infraweaver_findings for the open Terraform findings, " +
+        "infraweaver_evidence_export for signed compliance evidence, and infraweaver_verify_evidence / " +
+        "infraweaver_verify_keyless to confirm a bundle's signature. Every tool is read-only except " +
+        "infraweaver_remediate, which asks infraweaver Cloud to dispatch a fix run that OPENS a PR " +
+        "for human review (it never merges; poll it with infraweaver_remediation_status). This server " +
+        "never touches a repo directly and holds no cloud credentials — only an infraweaver org token.",
+    },
+  );
+
+  registerAllTools(server, client);
+  return server;
+}
+
+export { loadConfig } from "./config.js";
+export type { Config } from "./config.js";
