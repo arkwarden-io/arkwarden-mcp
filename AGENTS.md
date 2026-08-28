@@ -1,48 +1,101 @@
+# infraweaver-mcp — the Cloud MCP server
+
+TypeScript ESM MCP server (`@modelcontextprotocol/sdk`, express, zod, sigstore) that gives an
+agent **read-only** access to a repo's Infraweaver Cloud posture. Two transports: stdio
+(`src/stdio.ts`, the published `bin`) and streamable HTTP (`src/http.ts`). AGPL-3.0-or-later.
+Published to npm as `infraweaver-mcp`. Tool surface and env vars: [README.md](README.md).
+
+**Not to be confused with the engine's local `infraweaver mcp` command** in
+`../infraweaver-action`. That one runs the Terraform scanners on a working tree. This one reads
+posture the Cloud has already recorded. Same protocol, different product surface — a change here
+is not a change there.
+
+**Package manager is npm, and the lockfile is `npm-shrinkwrap.json`, not `package-lock.json`.**
+That is deliberate: shrinkwrap is listed in `files`, so it **ships to consumers** and pins their
+transitive graph for a server that verifies signatures. Regenerate it by running `npm install`
+and committing the result; never hand-edit it, and never rename it to a plain lockfile.
+
+## Gates
+
+```bash
+npm run typecheck:all && npm test && npm run build
+```
+
+There is **no linter or formatter in this repo** — no `biome.json`, no ESLint. Style is whatever
+the surrounding file does; don't introduce a formatter as a side effect of another change.
+
+`npm run smoke` builds and boots the server for real (`scripts/smoke.mjs`) — worth running after
+anything that touches `src/server.ts`, a transport entrypoint, or the tool registration in
+`src/tools/index.ts`. `npm run inspector` opens the MCP Inspector against the stdio transport.
+
+**`engines.node` is `>=20.10`, but CI runs 24.** The floor is low on purpose: MCP clients embed
+whatever Node they ship with. Don't raise it to match the other repos, and don't use a syntax or
+API that needs 22+ without checking it against the floor.
+
+## `DEFAULT_EVIDENCE_FINGERPRINTS` is security-critical and currently EMPTY
+
+`src/evidence/fingerprints.ts` holds the built-in pin set of Infraweaver Cloud's published
+evidence-signing SPKI fingerprints. An empty list is **safe** — every zero-config verification
+falls back to "provenance unconfirmed". A *wrong* entry is not: it would confirm an attacker's
+key as authentic.
+
+Only add a fingerprint verified out-of-band against the published key. Leave the list empty
+rather than guessing. `INFRAWEAVER_EVIDENCE_FINGERPRINTS` and the tool's `expectedFingerprint`
+argument EXTEND this set — they never replace it — so a self-hosted deployment adds its own key
+without losing the public pin. Derive one with `npm run fingerprint`.
+
+## One write path, and it must stay one
+
+Every tool is read-only **except `infraweaver_remediate`**, which dispatches a fix run that
+OPENS a PR for a human — it never merges. It needs an org token carrying `remediate:write` plus
+the GitHub App installed on the org. `infraweaver_remediation_status` polls it.
+
+Keep it a thin, credential-light POST: this server holds no GitHub App token and no cloud
+credential of its own, and the moment a tool here can do more than ask the Cloud to open a PR,
+the threat model of handing an agent an `iwvr_` token changes. If you add a tool, the default is
+read-only; a second write path is a design decision, not an implementation detail.
+
+## The HTTP transport fails closed — keep it that way
+
+`src/httpSecurity.ts` is the whole of it, and `test/httpSecurity.test.ts` pins it:
+
+- A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
+  `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a
+  warning.
+- `INFRAWEAVER_MCP_ALLOWED_HOSTS` is a DNS-rebinding Host allow-list, defaulting to loopback.
+- `/healthz` stays open; `/mcp` does not.
+- The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` is the only thing bounding
+  concurrency.
+
+## Wire shapes are hand-written here, and nothing catches drift
+
+This repo does **not** depend on `@infraweaver-io/report-contract`. `src/tools/findings.ts`
+declares its own `findingShape` and its own severity enum; the other tools parse Cloud responses
+with local zod schemas. That is a deliberate consequence of shipping a standalone npm package to
+third-party MCP clients — but it means a Cloud API change reaches this server as a runtime parse
+failure in a customer's editor, with no build or test failing first.
+
+So: **when you change a response shape in `infraweaver-ui`'s `/api/repo/*`, `/api/badge/*`,
+`/api/crosswalk` or `/api/evidence/*`, check this repo's parser too.** Widening (a new optional
+field, a new enum member the client tolerates) is safe; renaming or removing is not.
+
+## Releases
+
+`release-please` owns `version` in `package.json`, `CHANGELOG.md` and
+`.release-please-manifest.json` — never hand-edit any of the three. Conventional-Commit prefixes
+derive the version; merging the release PR on `main` cuts the tag and publishes.
+`prepublishOnly` cleans and rebuilds, so `dist/` is never published stale.
+
 <!-- gitnexus:start -->
-# GitNexus — Code Intelligence
+<!-- gitnexus:keep -->
+## GitNexus
 
-This project is indexed by GitNexus as **infraweaver-mcp** (282 symbols, 598 relationships, 22 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+Indexed as **infraweaver-mcp**, and a member of the `infraweaver` cross-repo group (see
+`~/.gitnexus/groups/`). The MCP tools (`query`, `context`, `impact`, `trace`, `explain`,
+`rename`, `detect_changes`) and the `gitnexus-*` skills are available; use them when a question
+is about call graphs, blast radius or execution flow rather than text. For cross-repo analysis
+pass `repo: "@infraweaver"` or `"@infraweaver/<memberPath>"`.
 
-> Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
-
-## Always Do
-
-- **MUST run impact analysis before editing any symbol.** Before modifying a function, class, or method, run `impact({target: "symbolName", direction: "upstream"})` and report the blast radius (direct callers, affected processes, risk level) to the user.
-- **MUST run `detect_changes()` before committing** to verify your changes only affect expected symbols and execution flows. For regression review, compare against the default branch: `detect_changes({scope: "compare", base_ref: "main"})`.
-- **MUST warn the user** if impact analysis returns HIGH or CRITICAL risk before proceeding with edits.
-- When exploring unfamiliar code, use `query({search_query: "concept"})` to find execution flows instead of grepping. It returns process-grouped results ranked by relevance.
-- When you need full context on a specific symbol — callers, callees, which execution flows it participates in — use `context({name: "symbolName"})`.
-- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
-
-## Never Do
-
-- NEVER edit a function, class, or method without first running `impact` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
-- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
-- NEVER commit changes without running `detect_changes()` to check affected scope.
-
-## Resources
-
-| Resource | Use for |
-| ---------- | --------- |
-| `gitnexus://repo/infraweaver-mcp/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/infraweaver-mcp/clusters` | All functional areas |
-| `gitnexus://repo/infraweaver-mcp/processes` | All execution flows |
-| `gitnexus://repo/infraweaver-mcp/process/{name}` | Step-by-step execution trace |
-
-## Cross-Repo Groups
-
-This repository is listed under GitNexus **group(s): infraweaver** (see `~/.gitnexus/groups/`). For cross-repo analysis, use MCP tools `impact`, `query`, and `context` with `repo` set to `@<groupName>` or `@<groupName>/<memberPath>` (paths match keys in that group’s `group.yaml`). Use `group_list` / `group_sync` for membership and sync. From the project root: `node .gitnexus/run.cjs group list`, `node .gitnexus/run.cjs group sync <name>`, `node .gitnexus/run.cjs group impact <name> --target <symbol> --repo <group-path>` (the `.gitnexus/run.cjs` path is repo-root-relative).
-
-## CLI
-
-| Task | Read this skill file |
-| ------ | --------------------- |
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
-
+Worth reaching for `impact({target, direction: "upstream"})` before editing a symbol with many
+callers, and `rename` instead of find-and-replace. Index stale? `npx gitnexus analyze`.
 <!-- gitnexus:end -->
