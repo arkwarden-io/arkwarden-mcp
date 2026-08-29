@@ -131,8 +131,26 @@ export async function verifyKeylessBundle(
 ): Promise<KeylessVerifyResult> {
   const issues: string[] = [];
 
-  const pem = leafCertificatePem(bundle);
-  const identityUri = pem ? certificateSanUri(pem) : null;
+  // `new X509Certificate(...)` throws on bytes that are not a certificate, and
+  // both helpers construct one. Unwrapped, a bundle carrying garbage in its
+  // verificationMaterial threw straight out of here — so the tool answered "the
+  // tool failed unexpectedly" for a bundle whose certificate is simply
+  // unparseable. That is a verdict, not a crash: refusing to trust a malformed
+  // bundle IS the verifier working, and it is the one answer this tool exists to
+  // give. `verified` stays false either way; the difference is whether the
+  // reader learns why.
+  let pem: string | null = null;
+  let identityUri: string | null = null;
+  try {
+    pem = leafCertificatePem(bundle);
+    identityUri = pem ? certificateSanUri(pem) : null;
+  } catch (error) {
+    issues.push(
+      `The bundle's signing certificate could not be parsed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
   const statement = inTotoStatementOf(bundle);
   const attestedDigest = statement?.subject?.[0]?.digest?.sha256 ?? null;
   const predicateType = statement?.predicateType ?? null;

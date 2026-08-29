@@ -7,6 +7,7 @@ import {
   inTotoStatementOf,
   leafCertificatePem,
   sanBelongsToRepo,
+  verifyKeylessBundle,
 } from "../src/evidence/keylessVerify.ts";
 
 // The live Sigstore verify (verifyKeylessBundle) fetches the TUF trust root and
@@ -91,5 +92,68 @@ test("inTotoStatementOf returns null for a missing or malformed payload", () => 
       dsseEnvelope: { payload: "!!!not-base64-json" },
     } as unknown as Bundle),
     null,
+  );
+});
+
+/* -------------------------------------------------------------------------- *
+ * A malformed certificate is a VERDICT, not a crash.
+ *
+ * These three DO call `verifyKeylessBundle`, unlike the offline helper tests
+ * above, so they reach the live Sigstore verify. That is deliberate and safe:
+ * every assertion holds whichever way sigstore fails — the bundles are garbage,
+ * so it refuses them with or without a trust root, and what is asserted is only
+ * `verified === false` plus the presence or absence of OUR issue. Nothing here
+ * depends on sigstore's own message or on reaching the network.
+ *
+ * `new X509Certificate(...)` throws on bytes that are not a certificate, and
+ * both extraction helpers construct one. Unwrapped, that threw straight out of
+ * `verifyKeylessBundle` — so a bundle carrying garbage in its
+ * verificationMaterial made the tool report "failed unexpectedly" rather than
+ * "this bundle's certificate is unparseable, so it is not trusted". Refusing a
+ * malformed bundle IS this verifier working; the fix is that it says so.
+ * -------------------------------------------------------------------------- */
+
+test("the extraction helpers still reject garbage loudly — they are pure parsers", () => {
+  const bundle = {
+    verificationMaterial: {
+      certificate: { rawBytes: Buffer.from("not a certificate").toString("base64") },
+    },
+  } as unknown as Bundle;
+  // Unchanged on purpose: a parser handed non-certificate bytes has nothing
+  // truthful to return. The guard belongs at the call site that owes the caller
+  // a verdict, not here.
+  assert.throws(() => leafCertificatePem(bundle));
+});
+
+test("verifyKeylessBundle reports an unparseable certificate instead of throwing", async () => {
+  const bundle = {
+    verificationMaterial: {
+      certificate: { rawBytes: Buffer.from("not a certificate").toString("base64") },
+    },
+    dsseEnvelope: { payload: "", payloadType: "application/vnd.in-toto+json", signatures: [] },
+  } as unknown as Bundle;
+
+  const result = await verifyKeylessBundle(bundle);
+
+  assert.equal(result.verified, false, "a bundle with no readable cert is never verified");
+  assert.ok(
+    result.issues.some((i) => i.includes("signing certificate could not be parsed")),
+    `expected a certificate-parse issue, got: ${JSON.stringify(result.issues)}`,
+  );
+});
+
+test("a bundle with no certificate material at all is refused without an error", async () => {
+  // Distinct from unparseable: nothing to parse, so no parse issue — but still
+  // not verified, and still an answer rather than an exception.
+  const bundle = {
+    verificationMaterial: {},
+    dsseEnvelope: { payload: "", payloadType: "application/vnd.in-toto+json", signatures: [] },
+  } as unknown as Bundle;
+
+  const result = await verifyKeylessBundle(bundle);
+  assert.equal(result.verified, false);
+  assert.ok(
+    !result.issues.some((i) => i.includes("could not be parsed")),
+    "an absent certificate must not be reported as a malformed one",
   );
 });
