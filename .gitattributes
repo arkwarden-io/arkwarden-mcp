@@ -1,0 +1,6 @@
+# LF in the index and in the working tree. Without this the system-wide
+# core.autocrlf=true on a Windows checkout hands every contributor a CRLF tree
+# while the index stays LF — invisible to `git status`, but any tool that
+# rewrites a whole file then flips the endings of that one file against the
+# rest of the repo.
+* text=auto eol=lf
