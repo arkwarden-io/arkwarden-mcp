@@ -42,6 +42,13 @@ jobs:
       - name: Typecheck
         run: npm run typecheck:all
 
+      # Dead-code / dead-dependency gate. Unlike the sibling repos, nothing is
+      # excluded here: this tree is small enough that unused exports and types
+      # are actionable rather than a backlog, and it is exactly that category
+      # that had gone unnoticed until the gate existed.
+      - name: Dead code
+        run: npm run knip
+
       - name: Build
         run: npm run build
 

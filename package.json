@@ -54,6 +54,7 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "typecheck:all": "npm run typecheck && npm run typecheck:tests",
     "test": "tsx --test test/*.test.ts",
+    "knip": "knip",
     "smoke": "npm run build && node scripts/smoke.mjs",
     "fingerprint": "node scripts/derive-fingerprint.mjs",
     "inspector": "npx -y @modelcontextprotocol/inspector tsx src/stdio.ts",
@@ -68,6 +69,7 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.2.0",
+    "knip": "^6.33.0",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2"
   }

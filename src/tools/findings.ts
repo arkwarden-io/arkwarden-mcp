@@ -36,7 +36,7 @@ export interface CycloneDxBom {
   metadata?: { component?: { version?: string } };
 }
 
-export interface Finding {
+interface Finding {
   concernId: string;
   ruleId: string;
   source: string;

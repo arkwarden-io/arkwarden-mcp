@@ -9,6 +9,10 @@
 
 type Level = "debug" | "info" | "warn" | "error";
 
+// The full ladder, even though nothing emits at `warn`: these names are also the
+// accepted values of INFRAWEAVER_MCP_LOG_LEVEL, and a threshold ABOVE the
+// loudest emitter is the point — `warn` is how `scripts/smoke.mjs` silences the
+// startup lines without hiding a real failure.
 const LEVEL_ORDER: Record<Level, number> = {
   debug: 10,
   info: 20,
@@ -46,6 +50,5 @@ function safeJson(value: unknown): string {
 export const logger = {
   debug: (m: string, meta?: Record<string, unknown>) => emit("debug", m, meta),
   info: (m: string, meta?: Record<string, unknown>) => emit("info", m, meta),
-  warn: (m: string, meta?: Record<string, unknown>) => emit("warn", m, meta),
   error: (m: string, meta?: Record<string, unknown>) => emit("error", m, meta),
 };

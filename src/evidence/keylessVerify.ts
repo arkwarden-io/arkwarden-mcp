@@ -21,7 +21,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import { type Bundle, verify as sigstoreVerify } from "sigstore";
 
 /** Every GitHub Actions OIDC token is issued by this fixed issuer — safe to pin. */
-export const GITHUB_ACTIONS_OIDC_ISSUER =
+const GITHUB_ACTIONS_OIDC_ISSUER =
   "https://token.actions.githubusercontent.com";
 
 export interface KeylessVerifyResult {

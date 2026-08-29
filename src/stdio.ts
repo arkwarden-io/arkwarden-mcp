@@ -18,7 +18,11 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
 
   await server.connect(transport);
-  logger.info("stdio server ready", {
+  // Debug, not info: the client already knows the server is up (the MCP
+  // handshake completed), so on stderr in an IDE's server-log pane this is pure
+  // noise. What it actually answers — which API URL, was a token seen — is a
+  // troubleshooting question, so it belongs behind INFRAWEAVER_MCP_LOG_LEVEL=debug.
+  logger.debug("stdio server ready", {
     apiUrl: config.apiUrl,
     authenticated: config.apiToken !== null,
   });

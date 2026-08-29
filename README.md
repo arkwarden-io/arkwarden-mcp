@@ -35,6 +35,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token. Optional at boot; required per-call for authenticated tools. |
 | `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). |
 | `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
+| `INFRAWEAVER_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
 | `PORT` | `3010` | HTTP transport only. |
 | `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required** (the server refuses to boot without it). |
 | `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. `/healthz` stays open. |

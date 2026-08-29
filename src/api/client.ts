@@ -11,7 +11,7 @@ import type { Config } from "../config.js";
 import { SERVER_VERSION } from "../version.js";
 import { describeApiFailure, infraweaverApiError } from "./errors.js";
 
-export interface RequestOptions {
+interface RequestOptions {
   /** Absolute path beginning with `/api/…`. */
   path: string;
   /** HTTP method (default GET). */

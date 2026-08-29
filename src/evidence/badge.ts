@@ -17,7 +17,7 @@ const POSTURE_BY_LABEL: Record<string, string> = {
   "no public report": "unknown",
 };
 
-export interface ParsedBadge {
+interface ParsedBadge {
   hasReport: boolean;
   score: number | null;
   posture: string;
