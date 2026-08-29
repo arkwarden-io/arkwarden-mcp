@@ -28,11 +28,12 @@ interface DispatchResponse {
   statusPath: string;
 }
 
+// Only the fields this tool consumes — the route also returns `mode` and
+// `createdAt`-adjacent metadata the status summary deliberately drops.
 interface StatusResponse {
   id: string;
   state: string;
   terminal: boolean;
-  mode: string;
   concernIds: string[];
   prNumber: number | null;
   branch: string | null;

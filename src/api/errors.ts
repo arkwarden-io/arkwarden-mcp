@@ -58,9 +58,14 @@ export function describeApiFailure(
         parsed.code,
       );
     case 404:
+      // Path-aware, like describeMissingScope: the crosswalk route's 404 means
+      // "unknown framework id", and telling that user to check their repository
+      // connection sends them debugging the wrong thing entirely.
       return new infraweaverApiError(
         404,
-        `Not found${target}. The repository may not be connected to this infraweaver org yet, or its first report hasn't landed.`,
+        context.path?.includes("/crosswalk") && parsed.code === "unknown_framework"
+          ? `Unknown compliance framework${target}. Call infraweaver_crosswalk without a framework id to list the frameworks this org's plan carries.`
+          : `Not found${target}. The repository may not be connected to this infraweaver org yet, or its first report hasn't landed.`,
         parsed.code,
       );
     case 429:
@@ -101,7 +106,9 @@ function describeMissingScope(path: string | undefined): string {
     return `Forbidden. infraweaver_remediate and infraweaver_remediation_status need an org token carrying the remediate:write scope — human-minted org tokens have it, machine/CI tokens deliberately don't. ${REMINT}`;
   }
   if (path?.includes("/evidence-export")) {
-    return `Forbidden. infraweaver_evidence_export needs an org token carrying the evidence:read scope. ${REMINT}`;
+    // infraweaver_findings reads the same route (?format=cyclonedx), so name
+    // both — a findings 403 must not blame a tool the user never called.
+    return `Forbidden. infraweaver_findings and infraweaver_evidence_export need an org token carrying the evidence:read scope. ${REMINT}`;
   }
   return `Forbidden. The token lacks the scope for this call: infraweaver_evidence_export needs evidence:read, and infraweaver_remediate / infraweaver_remediation_status need remediate:write. ${REMINT}`;
 }
