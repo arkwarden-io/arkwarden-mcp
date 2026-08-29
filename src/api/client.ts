@@ -113,6 +113,7 @@ export class infraweaverClient {
         throw describeApiFailure(response.status, body, {
           ...(options.owner ? { owner: options.owner } : {}),
           ...(options.repo ? { repo: options.repo } : {}),
+          path: options.path,
         });
       }
 

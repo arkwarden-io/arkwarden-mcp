@@ -9,7 +9,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an
 | Tool | Auth | What it does |
 | --- | --- | --- |
 | `infraweaver_health_score` | none | Public Terraform Health Score (0–100) + posture for a **public** repo. |
-| `infraweaver_verify_evidence` | none (offline) | Recompute a bundle's hash and check its Ed25519 signature — no network. |
+| `infraweaver_verify_evidence` | none (offline) | Recompute a **Cloud** bundle's hash and check its embedded Ed25519 signature — no network. (Engine bundles use a detached `.sig`; see below.) |
 | `infraweaver_verify_keyless` | none (network) | Verify a **keyless Sigstore** attestation (`.sigstore.json`): DSSE signature + Fulcio cert identity + Rekor log — proves *which workflow* signed, no key to distribute. |
 | `infraweaver_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
 | `infraweaver_findings` | org token | Open findings: severity, scanner, rule id, `file:line`, remediation state. |
@@ -81,6 +81,14 @@ Then ask your agent things like:
 - *"Export the Cyber Essentials evidence and verify it offline."* → `infraweaver_evidence_export` → `infraweaver_verify_evidence`
 
 > **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — the server ships infraweaver Cloud's published fingerprint(s) as built-in defaults, and you can add more via `expectedFingerprint` or `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (both *extend* the built-ins). When a fingerprint matches, the tool reports `provenanceConfirmed: true`; with no matching pin it returns `provenanceConfirmed: null` and flags the gap.
+
+**Cloud bundles only — there are two signing schemes.** `infraweaver_verify_evidence` verifies a **Cloud** bundle: the signature is *embedded* under `signature.signature` and covers the UTF-8 bytes of the `content_hash` string, so the bundle is self-contained. A bundle produced by the **engine** (the infraweaver GitHub Action or CLI) is signed the other way: a *detached* `.sig` file beside it, over the artefact file's **exact bytes**, with the bundle embedding only signature metadata (`signature.detached_signature`) and no `content_hash` at all.
+
+Handing an engine bundle to this tool therefore reports a verification **failure** — missing signature bytes, missing content hash — which is a scheme mismatch, **not** a tampered artefact. The tool says so explicitly in its output when it recognises one. Verify engine bundles with the standalone verifier instead:
+
+```bash
+infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>
+```
 
 ## Run the hosted HTTP transport
 

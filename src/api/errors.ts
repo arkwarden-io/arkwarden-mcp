@@ -23,7 +23,7 @@ export class infraweaverApiError extends Error {
 export function describeApiFailure(
   status: number,
   body: unknown,
-  context: { owner?: string; repo?: string },
+  context: { owner?: string; repo?: string; path?: string },
 ): infraweaverApiError {
   const parsed = parseErrorBody(body);
   const target =
@@ -54,8 +54,7 @@ export function describeApiFailure(
     case 403:
       return new infraweaverApiError(
         403,
-        parsed.message ??
-          "Forbidden. The token lacks the scope for this call (evidence_export needs the evidence:read scope).",
+        parsed.message ?? describeMissingScope(context.path),
         parsed.code,
       );
     case 404:
@@ -85,6 +84,26 @@ export function describeApiFailure(
         parsed.code,
       );
   }
+}
+
+/**
+ * Name the scope the FAILED call actually needed. A 403 here is reachable from
+ * two different scopes, and quoting the wrong one sends the reader off to re-mint
+ * a token that already had what they were missing. The Cloud's own 403 body only
+ * says "Token missing required scope: …" under `error`, which lands in `code` and
+ * never in the user-facing message — so this text is what a human reads in their
+ * editor. Derived from the request path; falls back to both when unrecognized.
+ */
+const REMINT = "Re-mint the token at Dashboard → Settings → Tokens.";
+
+function describeMissingScope(path: string | undefined): string {
+  if (path?.includes("/remediations")) {
+    return `Forbidden. infraweaver_remediate and infraweaver_remediation_status need an org token carrying the remediate:write scope — human-minted org tokens have it, machine/CI tokens deliberately don't. ${REMINT}`;
+  }
+  if (path?.includes("/evidence-export")) {
+    return `Forbidden. infraweaver_evidence_export needs an org token carrying the evidence:read scope. ${REMINT}`;
+  }
+  return `Forbidden. The token lacks the scope for this call: infraweaver_evidence_export needs evidence:read, and infraweaver_remediate / infraweaver_remediation_status need remediate:write. ${REMINT}`;
 }
 
 function parseErrorBody(body: unknown): { message?: string; code?: string } {
