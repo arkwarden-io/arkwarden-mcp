@@ -3,7 +3,9 @@
  *
  * Wraps `GET /api/repo/{owner}/{repo}/run-context`. The raw endpoint also returns
  * `apiToken` and (for repo-bound CI identities) `moduleCredentials` — both are
- * SECRETS and are deliberately dropped here so an agent never sees them.
+ * SECRETS and are deliberately dropped here so an agent never sees them. The
+ * engine-run payloads (`provenFixes`, `noiseProfile`, `provenTransforms`,
+ * `policyRules`) are dropped too: they configure a scan run, not an agent.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -15,7 +17,8 @@ import { fail, guard, ok, repoInputShape } from "./shared.js";
 interface RunContextResponse {
   settings: unknown;
   oss: boolean;
-  plan: string;
+  /** null when the org has no billing plan; surfaced to the agent as "none". */
+  plan: string | null;
   requiredControls: string[];
 }
 
@@ -62,22 +65,23 @@ export function registerRunContext(
         repo,
       });
 
+      if (typeof data.plan !== "string" && data.plan !== null) {
+        return fail(
+          "infraweaver Cloud returned an unrecognized run-context payload (no plan).",
+        );
+      }
+
       const structured = {
         owner,
         repo,
         managed: data.oss === false,
-        plan: data.plan,
+        // An org with no billing plan comes over the wire as null.
+        plan: data.plan ?? "none",
         requiredControls: Array.isArray(data.requiredControls)
           ? data.requiredControls
           : [],
         settings: data.settings ?? null,
       };
-
-      if (typeof structured.plan !== "string") {
-        return fail(
-          "infraweaver Cloud returned an unrecognized run-context payload (no plan).",
-        );
-      }
 
       const summary = [
         `${owner}/${repo} — ${structured.managed ? "Cloud-managed" : "plain OSS (not connected)"}`,

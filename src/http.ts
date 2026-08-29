@@ -34,7 +34,7 @@
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express, { type Request, type Response } from "express";
-import { loadConfig } from "./config.js";
+import { loadConfig, parsePositiveInt } from "./config.js";
 import {
   assertBindIsSafe,
   bearerMatches,
@@ -68,12 +68,6 @@ function csv(raw: string | undefined): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-}
-
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (!raw) return fallback;
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 const allowedHosts = csv(process.env.INFRAWEAVER_MCP_ALLOWED_HOSTS);
