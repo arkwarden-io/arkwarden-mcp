@@ -5,6 +5,21 @@
  * (`GET /api/repo/{owner}/{repo}/evidence-export?format=cyclonedx`), which is the
  * one authenticated endpoint that carries per-finding severity, rule id and
  * file:line. We flatten the BOM's `vulnerabilities[]` back into a finding list.
+ *
+ * "OPEN" MEANS `in_triage`, and it did not always. The BOM carries three
+ * `analysis.state` values — `not_affected` for a suppressed finding, `resolved`
+ * for one the ✗→✓ re-scan verified as fixed, and `in_triage` for everything still
+ * outstanding — and this tool used to return all three while calling them open.
+ * Two things went wrong with that. An agent asked "what is wrong with this repo"
+ * was handed findings that are, by the org's own decision or by a verified fix,
+ * not wrong with it. And `infraweaver_remediate` tells the agent to pass concern
+ * ids from here, while the dispatch route re-filters to genuinely-open findings
+ * server-side — so an agent that picked a resolved one got a smaller `count` back
+ * with no explanation, which reads as a partial failure of the remediation rather
+ * than as a selection that was never actionable.
+ *
+ * What is filtered out is COUNTED, not silently dropped: a repo whose findings
+ * are mostly suppressed should look like that, rather than looking clean.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -48,12 +63,31 @@ interface Finding {
   description: string;
 }
 
+/**
+ * What was left out because it is not open, by reason.
+ *
+ * `other` exists so a state the Cloud starts emitting later shows up as a number
+ * rather than vanishing: this tool and the Cloud's `analysisFor` are a hand-synced
+ * pair with no test spanning them, so the drift has to be visible from this side.
+ */
+interface ExcludedCounts {
+  suppressed: number;
+  resolved: number;
+  other: number;
+}
+// Not exported: nothing imports it by name, and it is reachable as
+// `FlattenedFindings["excluded"]` for anyone who needs to.
+
 export interface FlattenedFindings {
   commitSha: string | null;
   total: number;
   bySeverity: Record<string, number>;
   findings: Finding[];
+  excluded: ExcludedCounts;
 }
+
+/** The one `analysis.state` that means a finding is still outstanding. */
+const OPEN_STATE = "in_triage";
 
 /**
  * Flatten a CycloneDX evidence BOM into a filtered, severity-sorted finding list.
@@ -90,7 +124,19 @@ export function flattenFindings(
     };
   });
 
-  const filtered = all
+  // Openness is decided BEFORE severity, so `total` and `bySeverity` describe the
+  // open set. Counting first and filtering second would report a severity
+  // breakdown of findings the caller is not being shown.
+  const excluded: ExcludedCounts = { suppressed: 0, resolved: 0, other: 0 };
+  const open = all.filter((f) => {
+    if (f.analysisState === OPEN_STATE) return true;
+    if (f.analysisState === "not_affected") excluded.suppressed += 1;
+    else if (f.analysisState === "resolved") excluded.resolved += 1;
+    else excluded.other += 1;
+    return false;
+  });
+
+  const filtered = open
     .filter((f) => severityRank(f.severity) <= maxRank)
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
 
@@ -103,6 +149,7 @@ export function flattenFindings(
     total: filtered.length,
     bySeverity,
     findings: filtered.slice(0, cap),
+    excluded,
   };
 }
 
@@ -125,6 +172,11 @@ const outputShape = {
   total: z.number(),
   bySeverity: z.record(z.string(), z.number()),
   findings: z.array(findingShape),
+  excluded: z.object({
+    suppressed: z.number(),
+    resolved: z.number(),
+    other: z.number(),
+  }),
 } as const;
 
 const inputShape = {
@@ -184,8 +236,11 @@ export function registerFindings(
       description:
         "List the open Terraform findings infraweaver has recorded for a connected repository — each " +
         "with severity, scanner source, rule id, file:line and remediation state. Use this to answer " +
-        '"what is wrong with this repo\'s infrastructure" or to pick what to fix next. Requires ' +
-        "INFRAWEAVER_API_TOKEN with the evidence:read scope. Private repos need a paid plan.",
+        '"what is wrong with this repo\'s infrastructure" or to pick what to fix next. Suppressed ' +
+        "findings and ones a re-scan has verified as fixed are NOT listed; `excluded` counts them, so " +
+        "a repo whose findings are mostly suppressed does not read as clean. Concern ids from here are " +
+        "the ones infraweaver_remediate can actually dispatch. Requires INFRAWEAVER_API_TOKEN with the " +
+        "evidence:read scope. Private repos need a paid plan.",
       inputSchema: inputShape,
       outputSchema: outputShape,
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -212,9 +267,18 @@ export function registerFindings(
             .join(", ") || "none";
         const shown = flat.findings.length;
         const truncated = flat.total > shown ? ` (showing ${shown})` : "";
+        // Named in the prose too, not just the structured field: an agent that
+        // reads only the summary would otherwise see "0 open findings" on a repo
+        // whose findings are all suppressed and report it as clean.
+        const notOpen = [
+          flat.excluded.suppressed && `${flat.excluded.suppressed} suppressed`,
+          flat.excluded.resolved && `${flat.excluded.resolved} verified fixed`,
+          flat.excluded.other && `${flat.excluded.other} in another state`,
+        ].filter(Boolean);
+        const asideText = notOpen.length ? ` Not counted: ${notOpen.join(", ")}.` : "";
         const summary = `${owner}/${repo}: ${flat.total} open finding${
           flat.total === 1 ? "" : "s"
-        }${truncated} — ${severitySummary}.`;
+        }${truncated} — ${severitySummary}.${asideText}`;
 
         return ok(summary, structured);
       },

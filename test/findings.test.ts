@@ -120,3 +120,115 @@ test("an empty BOM yields no findings", () => {
   assert.deepEqual(flat.findings, []);
   assert.equal(flat.commitSha, null);
 });
+
+/* -------------------------------------------------------------------------- *
+ * "Open" means analysis.state === in_triage.
+ *
+ * The BOM carries three states and this tool used to return all of them while
+ * describing them as open, so an agent asked what was wrong with a repo was
+ * handed findings the org had already suppressed or a re-scan had verified as
+ * fixed. Worse, infraweaver_remediate takes concern ids from here and the
+ * dispatch route re-filters server-side, so picking one of those came back as a
+ * silently smaller count that reads like a failed remediation.
+ * -------------------------------------------------------------------------- */
+
+const MIXED_BOM: CycloneDxBom = {
+  metadata: { component: { version: "sha-mixed" } },
+  vulnerabilities: [
+    {
+      "bom-ref": "infraweaver:finding:open-crit",
+      id: "trivy:AVD-AWS-0088",
+      ratings: [{ severity: "critical" }],
+      analysis: { state: "in_triage" },
+    },
+    {
+      "bom-ref": "infraweaver:finding:suppressed-crit",
+      id: "trivy:AVD-AWS-0089",
+      ratings: [{ severity: "critical" }],
+      analysis: { state: "not_affected", detail: "accepted risk" },
+    },
+    {
+      "bom-ref": "infraweaver:finding:fixed-high",
+      id: "checkov:CKV_AWS_18",
+      ratings: [{ severity: "high" }],
+      analysis: { state: "resolved", detail: "✗→✓ re-scan verified the fix" },
+    },
+    {
+      "bom-ref": "infraweaver:finding:open-low",
+      id: "tflint:x",
+      ratings: [{ severity: "low" }],
+      analysis: { state: "in_triage" },
+    },
+  ],
+};
+
+test("returns only in_triage findings", () => {
+  const flat = flattenFindings(MIXED_BOM);
+  assert.deepEqual(
+    flat.findings.map((f) => f.concernId),
+    ["open-crit", "open-low"],
+  );
+  assert.ok(
+    !flat.findings.some((f) => f.analysisState !== "in_triage"),
+    "a non-open finding reached the list",
+  );
+});
+
+test("total and bySeverity describe the OPEN set, not everything in the BOM", () => {
+  // Openness has to be decided before the severity tally, or the breakdown
+  // describes findings the caller is not being shown. The suppressed critical is
+  // the case that matters: leaving it in makes a repo look critically exposed
+  // over a risk its owners already accepted.
+  const flat = flattenFindings(MIXED_BOM);
+  assert.equal(flat.total, 2);
+  assert.deepEqual(flat.bySeverity, { critical: 1, low: 1 });
+});
+
+test("what is excluded is counted, by reason, rather than silently dropped", () => {
+  // A repo whose findings are all suppressed must not read as clean.
+  const flat = flattenFindings(MIXED_BOM);
+  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, other: 0 });
+});
+
+test("a state neither open nor known lands in `other` instead of vanishing", () => {
+  // This tool and the Cloud's `analysisFor` are hand-synced with no test spanning
+  // them. If the Cloud starts emitting a fourth state, it has to show up as a
+  // number here rather than being counted as open or disappearing entirely.
+  const flat = flattenFindings({
+    vulnerabilities: [
+      {
+        "bom-ref": "infraweaver:finding:weird",
+        id: "r1",
+        ratings: [{ severity: "high" }],
+        analysis: { state: "exploitable" },
+      },
+    ],
+  });
+  assert.equal(flat.total, 0, "an unrecognised state must not be reported as open");
+  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, other: 1 });
+});
+
+test("a vulnerability with no analysis block is treated as open", () => {
+  // The BOM omits `analysis` only for findings the Cloud had nothing to say
+  // about, which is the in_triage case. Defaulting the other way would hide real
+  // findings — the failure direction that matters for a security tool.
+  const flat = flattenFindings({
+    vulnerabilities: [
+      { "bom-ref": "infraweaver:finding:bare", id: "r1", ratings: [{ severity: "medium" }] },
+    ],
+  });
+  assert.equal(flat.total, 1);
+  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, other: 0 });
+});
+
+test("minSeverity narrows the open set without changing what was excluded", () => {
+  // The two filters are independent: raising minSeverity must not reclassify a
+  // suppressed finding as merely below-threshold.
+  const flat = flattenFindings(MIXED_BOM, { minSeverity: "critical" });
+  assert.equal(flat.total, 1);
+  assert.deepEqual(
+    flat.findings.map((f) => f.concernId),
+    ["open-crit"],
+  );
+  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, other: 0 });
+});
