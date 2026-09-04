@@ -79,7 +79,7 @@ So: **when you change a response shape in `infraweaver-ui`'s `/api/repo/*`, `/ap
 `/api/crosswalk` or `/api/evidence/*`, check this repo's parser too.** Widening (a new optional
 field, a new enum member the client tolerates) is safe; renaming or removing is not.
 
-**Named pair: `src/tools/findings.ts` <=> `infraweaver-ui/src/features/api/cyclonedx.ts`
+**Named pair: `src/tools/findings.ts` <=> `infraweaver-ui/src/domain/evidence/cyclonedx.ts`
 `analysisFor`.** Since 2026-08-29 `infraweaver_findings` returns only `analysis.state ===
 "in_triage"` — the Cloud emits `not_affected` for a suppressed finding and `resolved` for one the
 ✗→✓ re-scan verified, and returning those while calling them open was contract drift against the
@@ -88,6 +88,14 @@ FOURTH state added on the Cloud side would silently stop being reported here, so
 anything it does not recognise into `excluded.other` rather than dropping it, and
 `test/findings.test.ts` pins that bucket. If you add a state in `analysisFor`, decide here
 whether it is open and give it its own counter.
+
+**Named pair: `src/evidence/verify.ts` `canonicalize` <=> `@infraweaver-io/core/contentHash`.**
+The offline verifier's canonicaliser is a deliberate fork of the Cloud signer's (same reason: no
+package dependency). Drift makes every genuine bundle fail to verify. Pinned by
+`contracts/content-hash.json` — a fixture bundle, its exact canonical bytes and digest — committed
+here and in `infraweaver-packages/contracts/`, asserted by `test/content-hash-contract.test.ts`
+and the package's `contentHash.contract.test.ts`; each side byte-compares the sibling's copy when
+checked out. The package is authoritative: reconcile this side to it, never the reverse.
 
 ## Releases
 

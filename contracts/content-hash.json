@@ -1,0 +1,13 @@
+{
+  "note": "Cross-repo contract for the evidence bundle's content_hash. The canonicaliser is @infraweaver-io/core/contentHash (the Cloud SIGNER's route) and a deliberate fork in infraweaver-mcp src/evidence/verify.ts (the offline VERIFIER, which publishes publicly and cannot depend on the package). The fork is pinned here, not shared: both sides must reduce `bundle` (minus content_hash + signature) to exactly `canonical` and digest it to exactly `content_hash`. Exercises all three rules — keys sorted at every depth, undefined dropped / null kept, array order preserved. Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
+  "bundle": {
+    "schema": "infraweaver.evidence/v1",
+    "zeta": [3, { "b": null, "a": "x" }],
+    "generated_at": "2026-09-02T00:00:00.000Z",
+    "nested": { "k-2": true, "k-1": 1.5 },
+    "content_hash": "sha256:stale",
+    "signature": null
+  },
+  "canonical": "{\"generated_at\":\"2026-09-02T00:00:00.000Z\",\"nested\":{\"k-1\":1.5,\"k-2\":true},\"schema\":\"infraweaver.evidence/v1\",\"zeta\":[3,{\"a\":\"x\",\"b\":null}]}",
+  "content_hash": "sha256:16e681b4d0b7a2ccb24324ef0c82f91538988f6eacec7188ce50fd70750e52a0"
+}
