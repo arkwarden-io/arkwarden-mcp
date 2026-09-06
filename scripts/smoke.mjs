@@ -1,7 +1,7 @@
-// End-to-end smoke test: spawn the built stdio server via a real MCP client,
-// list its tools, and call the offline verify tool. No network, no token.
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+// End-to-end smoke test: spawn the built stdio server via a real 2026-07-28 MCP
+// client, list its tools, and call the offline verify tool. No network, no token.
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const transport = new StdioClientTransport({
   command: process.execPath,
@@ -9,7 +9,12 @@ const transport = new StdioClientTransport({
   env: { ...process.env, INFRAWEAVER_MCP_LOG_LEVEL: "warn" },
 });
 
-const client = new Client({ name: "smoke", version: "0.0.0" });
+// Pinned to the revision the server speaks: the client's default negotiation
+// is the 2025 connect sequence, which `legacy: "reject"` refuses.
+const client = new Client(
+  { name: "smoke", version: "0.0.0" },
+  { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+);
 await client.connect(transport);
 
 const { tools } = await client.listTools();

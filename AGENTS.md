@@ -1,9 +1,17 @@
 # infraweaver-mcp — the Cloud MCP server
 
-TypeScript ESM MCP server (`@modelcontextprotocol/sdk`, express, zod, sigstore) that gives an
-agent **read-only** access to a repo's Infraweaver Cloud posture. Two transports: stdio
-(`src/stdio.ts`, the published `bin`) and streamable HTTP (`src/http.ts`). AGPL-3.0-or-later.
-Published to npm as `infraweaver-mcp`. Tool surface and env vars: [README.md](README.md).
+TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
+express, zod 4, sigstore) that gives an agent **read-only** access to a repo's Infraweaver
+Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and streamable HTTP
+(`src/http.ts`). AGPL-3.0-or-later. Published to npm as `infraweaver-mcp`. Tool surface and
+env vars: [README.md](README.md).
+
+**Protocol `2026-07-28` only, `legacy: "reject"` on both transports** — a decision, recorded in
+[MCP-PROTOCOL.md](MCP-PROTOCOL.md). Don't flip it to `"stateless"` to placate a client that has
+not upgraded; that re-adds a second era to test. Tool schemas are `z.object(...)` (any Standard
+Schema with JSON output works; raw shapes are the deprecated v1 overload). The SDK's own
+`Client` defaults to the 2025 connect sequence, so tests and `scripts/smoke.mjs` pin it:
+`versionNegotiation: { mode: { pin: "2026-07-28" } }`.
 
 **Not to be confused with the engine's local `infraweaver mcp` command** in
 `../infraweaver-action`. That one runs the Terraform scanners on a working tree. This one reads
@@ -57,7 +65,16 @@ read-only; a second write path is a design decision, not an implementation detai
 
 ## The HTTP transport fails closed — keep it that way
 
-`src/httpSecurity.ts` is the whole of it, and `test/httpSecurity.test.ts` pins it:
+`src/httpSecurity.ts` holds the three predicates and `test/httpSecurity.test.ts` pins them.
+`src/httpApp.ts` builds the Express app from explicit options (`http.ts` only resolves those
+from the environment and listens): `createMcpExpressApp` owns Host/Origin validation and the
+JSON body, `createMcpHandler` owns the endpoint (every verb, per-request server, legacy
+refusal), and the bearer gate, CORS response headers and in-flight cap are ours as plain
+middleware. `test/httpApp.test.ts` drives it on a real loopback socket with the v2 `Client` —
+bearer gate, forged Host, in-flight cap, CORS, a `tools/list` naming every tool, and the
+explicit refusal of a 2025-era `initialize`. Keep the app free of `process.env` so that test
+stays possible. `npm run test:coverage` is the suite with coverage floors; it counts only files
+a test loads.
 
 - A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
   `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a

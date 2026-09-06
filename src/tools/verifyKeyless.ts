@@ -11,7 +11,7 @@
  * evidence file you hold.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Bundle } from "sigstore";
 import { verifyKeylessBundle } from "../evidence/keylessVerify.js";
@@ -75,8 +75,8 @@ export function registerVerifyKeyless(server: McpServer): void {
         "(Fulcio cert + Rekor transparency log) — no key or fingerprint to distribute. Pass owner/repo to assert " +
         "the signing workflow belongs to a repo, and the raw evidence bytes to bind the attestation to the file " +
         "you hold. Makes network calls (Sigstore TUF trust root). For the Ed25519 tier use infraweaver_verify_evidence.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard(

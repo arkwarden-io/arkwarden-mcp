@@ -6,7 +6,7 @@
  * report "no public report" (the endpoint never discloses private posture).
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -37,8 +37,8 @@ export function registerHealthScore(
         "Get the PUBLIC Terraform Health Score (0–100) and posture for a public repository. No token " +
         "required. Great for a quick, unauthenticated read of any public repo's Terraform posture. " +
         "Private repositories always report 'no public report' — the badge never leaks private data.",
-      inputSchema: repoInputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(repoInputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("infraweaver_health_score", async ({ owner, repo }) => {

@@ -1,0 +1,296 @@
+/**
+ * The three authenticated/public READ tools that had no test of their own:
+ * infraweaver_crosswalk, infraweaver_evidence_export, infraweaver_health_score.
+ *
+ * Each is a thin mapping from a Cloud response to a `structuredContent` the
+ * strict output schema will accept — and "thin" is exactly why they were
+ * untested. The mapping is where a Cloud field rename becomes a runtime schema
+ * throw in a customer's editor (`AGENTS.md`: "wire shapes are hand-written here,
+ * and nothing catches drift"), so every field the schema requires is asserted,
+ * and every defensive default (`?? null`, `Array.isArray`, the numeric summary
+ * filter) gets the input that makes it fire.
+ *
+ * Same stub shape as remediate.test.ts: a fake McpServer that captures the
+ * registered handler, a client stub that records the request it was handed.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { infraweaverClient } from "../src/api/client.ts";
+import { infraweaverApiError } from "../src/api/errors.ts";
+import { registerCrosswalk } from "../src/tools/crosswalk.ts";
+import { registerEvidenceExport } from "../src/tools/evidenceExport.ts";
+import { registerHealthScore } from "../src/tools/healthScore.ts";
+
+type Handler = (args: Record<string, unknown>) => Promise<{
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}>;
+
+type ClientStub = {
+  apiUrl?: string;
+  getJson?: (options: { path: string; owner?: string; repo?: string }) => Promise<unknown>;
+  getText?: (options: {
+    path: string;
+    authenticated?: boolean;
+    owner?: string;
+    repo?: string;
+  }) => Promise<string>;
+};
+
+function setup(
+  register: (server: McpServer, client: infraweaverClient) => void,
+  client: ClientStub,
+): { handlers: Map<string, Handler>; annotations: Map<string, Record<string, unknown>> } {
+  const handlers = new Map<string, Handler>();
+  const annotations = new Map<string, Record<string, unknown>>();
+  const server = {
+    registerTool: (
+      name: string,
+      cfg: { annotations?: Record<string, unknown> },
+      handler: Handler,
+    ) => {
+      handlers.set(name, handler);
+      annotations.set(name, cfg.annotations ?? {});
+    },
+  } as unknown as McpServer;
+  register(server, client as infraweaverClient);
+  return { handlers, annotations };
+}
+
+describe("infraweaver_crosswalk", () => {
+  it("asks for the manifest when no framework is given", async () => {
+    const paths: string[] = [];
+    const { handlers } = setup(registerCrosswalk, {
+      getJson: async ({ path }) => {
+        paths.push(path);
+        return { frameworks: ["cyber-essentials"], version: "2026.09" };
+      },
+    });
+    const result = await handlers.get("infraweaver_crosswalk")!({});
+
+    assert.deepEqual(paths, ["/api/crosswalk"]);
+    assert.equal(result.isError, undefined);
+    assert.equal(result.structuredContent?.mode, "manifest");
+    assert.equal(result.structuredContent?.framework, null);
+    assert.deepEqual(result.structuredContent?.pack, {
+      frameworks: ["cyber-essentials"],
+      version: "2026.09",
+    });
+    assert.match(result.content[0]!.text, /manifest/i);
+  });
+
+  it("asks for one framework's mapping, URL-encoding the id", async () => {
+    const paths: string[] = [];
+    const { handlers } = setup(registerCrosswalk, {
+      getJson: async ({ path }) => {
+        paths.push(path);
+        return { controls: [] };
+      },
+    });
+    const result = await handlers.get("infraweaver_crosswalk")!({ framework: "iso 27001/x" });
+
+    assert.deepEqual(paths, ["/api/crosswalk?framework=iso%2027001%2Fx"]);
+    assert.equal(result.structuredContent?.mode, "framework");
+    assert.equal(result.structuredContent?.framework, "iso 27001/x");
+    assert.match(result.content[0]!.text, /iso 27001\/x/);
+  });
+
+  it("turns a Cloud 402 into a readable error result, not a transport crash", async () => {
+    const { handlers } = setup(registerCrosswalk, {
+      getJson: async () => {
+        throw new infraweaverApiError(402, "Payment required — iso27001 needs a paid plan.");
+      },
+    });
+    const result = await handlers.get("infraweaver_crosswalk")!({ framework: "iso27001" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /paid plan/);
+  });
+
+  it("is declared read-only", () => {
+    const { annotations } = setup(registerCrosswalk, {});
+    assert.equal(annotations.get("infraweaver_crosswalk")?.readOnlyHint, true);
+  });
+});
+
+describe("infraweaver_evidence_export", () => {
+  const fullBundle = {
+    schema: "infraweaver.evidence/v1",
+    generated_at: "2026-09-05T08:00:00Z",
+    framework: { id: "iso27001", name: "ISO 27001" },
+    summary: { pass: 3, fail: 1, inconclusive: 0 },
+    controls: [{ id: "A.8.1" }, { id: "A.8.2" }, { id: "A.8.3" }, { id: "A.8.4" }],
+    immutable: true,
+    content_hash: "sha256:abc",
+    signature: { key_id: "k1" },
+  };
+
+  it("maps a full bundle: framework from the bundle, counts, signed, hash, and the bundle itself", async () => {
+    let captured: { path: string; owner?: string; repo?: string } | undefined;
+    const { handlers } = setup(registerEvidenceExport, {
+      getJson: async (opts) => {
+        captured = opts;
+        return fullBundle;
+      },
+    });
+    const result = await handlers.get("infraweaver_evidence_export")!({
+      owner: "acme",
+      repo: "core",
+      framework: "iso27001",
+    });
+
+    assert.equal(captured?.path, "/api/repo/acme/core/evidence-export?framework=iso27001");
+    assert.equal(captured?.owner, "acme");
+    assert.equal(captured?.repo, "core");
+    const s = result.structuredContent!;
+    assert.equal(s.framework, "iso27001");
+    assert.equal(s.generatedAt, "2026-09-05T08:00:00Z");
+    assert.equal(s.contentHash, "sha256:abc");
+    assert.equal(s.signed, true);
+    assert.equal(s.controlCount, 4);
+    assert.deepEqual(s.summary, { pass: 3, fail: 1, inconclusive: 0 });
+    assert.equal(s.bundle, fullBundle);
+    // Zero-count verdicts are dropped from the prose, non-zero ones named.
+    assert.match(result.content[0]!.text, /4 controls: 3 pass, 1 fail\), signed/);
+    assert.doesNotMatch(result.content[0]!.text, /inconclusive/);
+  });
+
+  it("omits the query string when no framework is requested, and defaults the name", async () => {
+    let captured: { path: string } | undefined;
+    const { handlers } = setup(registerEvidenceExport, {
+      getJson: async (opts) => {
+        captured = opts;
+        return {};
+      },
+    });
+    const result = await handlers.get("infraweaver_evidence_export")!({
+      owner: "acme",
+      repo: "core",
+    });
+    assert.equal(captured?.path, "/api/repo/acme/core/evidence-export");
+    assert.equal(result.structuredContent?.framework, "cyber-essentials");
+  });
+
+  it("survives a minimal/odd bundle: nulls where fields are absent, non-numeric counts dropped", async () => {
+    const { handlers } = setup(registerEvidenceExport, {
+      getJson: async () => ({
+        summary: { pass: "3", fail: 1, weird: Number.NaN, inf: Number.POSITIVE_INFINITY },
+        controls: "not-an-array",
+      }),
+    });
+    const result = await handlers.get("infraweaver_evidence_export")!({
+      owner: "acme",
+      repo: "core",
+      framework: "cyber-essentials",
+    });
+    const s = result.structuredContent!;
+    assert.equal(s.generatedAt, null);
+    assert.equal(s.contentHash, null);
+    assert.equal(s.signed, false);
+    assert.equal(s.controlCount, 0);
+    // The strict output schema is Record<string, number>: only the finite number survives.
+    assert.deepEqual(s.summary, { fail: 1 });
+    assert.match(result.content[0]!.text, /0 controls: 1 fail\), unsigned/);
+  });
+
+  it("says 'no controls' when every count is zero", async () => {
+    const { handlers } = setup(registerEvidenceExport, {
+      getJson: async () => ({ summary: { pass: 0, fail: 0 }, controls: [] }),
+    });
+    const result = await handlers.get("infraweaver_evidence_export")!({
+      owner: "acme",
+      repo: "core",
+    });
+    assert.match(result.content[0]!.text, /no controls/);
+  });
+
+  it("reports a missing evidence:read scope as an error result", async () => {
+    const { handlers } = setup(registerEvidenceExport, {
+      getJson: async () => {
+        throw new infraweaverApiError(403, "Forbidden. needs evidence:read");
+      },
+    });
+    const result = await handlers.get("infraweaver_evidence_export")!({
+      owner: "acme",
+      repo: "core",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /evidence:read/);
+  });
+});
+
+describe("infraweaver_health_score", () => {
+  const badge = (label: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="terraform health: ${label}"></svg>`;
+
+  it("reads the badge UNAUTHENTICATED and reports score, posture and the badge URL", async () => {
+    let captured: { path: string; authenticated?: boolean } | undefined;
+    const { handlers } = setup(registerHealthScore, {
+      apiUrl: "https://cloud.example",
+      getText: async (opts) => {
+        captured = opts;
+        return badge("82 · advisory");
+      },
+    });
+    const result = await handlers.get("infraweaver_health_score")!({
+      owner: "acme",
+      repo: "core",
+    });
+
+    assert.equal(captured?.path, "/api/badge/acme/core");
+    // A token must never be attached: the badge is the one public signal, and a
+    // leaked org token on a public read would be a leak for nothing.
+    assert.equal(captured?.authenticated, false);
+    const s = result.structuredContent!;
+    assert.equal(s.hasPublicReport, true);
+    assert.equal(s.score, 82);
+    assert.equal(s.posture, "advisory");
+    assert.equal(s.badgeUrl, "https://cloud.example/api/badge/acme/core");
+    assert.match(result.content[0]!.text, /health score 82/);
+  });
+
+  it("reports 'no public report' for a private/unknown repo without leaking posture", async () => {
+    const { handlers } = setup(registerHealthScore, {
+      apiUrl: "https://cloud.example",
+      getText: async () => badge("no public report"),
+    });
+    const result = await handlers.get("infraweaver_health_score")!({
+      owner: "acme",
+      repo: "secret",
+    });
+    const s = result.structuredContent!;
+    assert.equal(s.hasPublicReport, false);
+    assert.equal(s.score, null);
+    assert.equal(s.posture, "unknown");
+    assert.match(result.content[0]!.text, /no public infraweaver report/);
+  });
+
+  it("URL-encodes owner and repo so a crafted name cannot change the path", async () => {
+    let captured: { path: string } | undefined;
+    const { handlers } = setup(registerHealthScore, {
+      apiUrl: "https://cloud.example",
+      getText: async (opts) => {
+        captured = opts;
+        return badge("clean");
+      },
+    });
+    await handlers.get("infraweaver_health_score")!({ owner: "a/b", repo: "../../admin" });
+    assert.equal(captured?.path, "/api/badge/a%2Fb/..%2F..%2Fadmin");
+  });
+
+  it("turns an unreachable Cloud into an error result", async () => {
+    const { handlers } = setup(registerHealthScore, {
+      apiUrl: "https://cloud.example",
+      getText: async () => {
+        throw new infraweaverApiError(502, "infraweaver Cloud is unreachable.");
+      },
+    });
+    const result = await handlers.get("infraweaver_health_score")!({
+      owner: "acme",
+      repo: "core",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unreachable/);
+  });
+});

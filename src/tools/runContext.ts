@@ -8,7 +8,7 @@
  * `policyRules`) are dropped too: they configure a scan run, not an agent.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -54,8 +54,8 @@ export function registerRunContext(
         "the org's billing plan, the org-mandated required compliance controls, and the repo's " +
         "stored settings. Use this first to confirm a repo is connected before asking for findings " +
         "or evidence. Requires INFRAWEAVER_API_TOKEN.",
-      inputSchema: repoInputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(repoInputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("infraweaver_run_context", async ({ owner, repo }) => {

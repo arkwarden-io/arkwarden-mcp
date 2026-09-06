@@ -1,17 +1,16 @@
 # MCP protocol posture
 
-Where this server sits against the Model Context Protocol specification, and what
-the plan is for the next revision. Reviewed **2026-07-31**.
+Where this server sits against the Model Context Protocol specification.
+Reviewed **2026-09-05**.
 
 ## TL;DR
 
 | | |
 | --- | --- |
-| **Protocol revision we speak** | `2025-11-25` (plus older, via SDK negotiation) |
-| **SDK** | `@modelcontextprotocol/sdk` **1.30.0** (the v1 line) |
-| **Latest published revision** | **`2026-07-28`** — released 2026-07-28 |
-| **Do we adopt it now?** | **No — deliberately deferred.** See [Why not yet](#why-not-yet-2026-07-28) |
-| **Have we adopted its direction?** | **Yes.** The HTTP transport is already stateless |
+| **Protocol revision we speak** | **`2026-07-28`** — and only that |
+| **SDK** | `@modelcontextprotocol/server` / `express` / `node` **2.0.0** (the v2 packages) |
+| **2025-era clients** | **Refused** (`legacy: "reject"` on both transports), with a `-32022 Unsupported protocol version` error naming the one revision we support |
+| **Why no compatibility shim** | There are no installed users to keep working, and a server that half-serves two eras is two servers to test |
 
 ## "Is MCP 2 a thing?"
 
@@ -20,101 +19,75 @@ Half a thing, and the naming is genuinely confusing:
 - **The protocol** is versioned by date, not by major number. There is no "MCP 2".
   The current revision is **`2026-07-28`**, superseding `2025-11-25`.
 - **The TypeScript SDK** *does* have a v2 — but it is not one package. The v1
-  package `@modelcontextprotocol/sdk` (currently `1.30.0`) was split into scoped
-  packages: `@modelcontextprotocol/server`, `/client`, `/core`, `/node`,
-  `/express`, `/fastify`, `/hono`, `/codemod`, `/server-legacy`, all at `2.0.0`.
-  Those v2 packages are what implement the `2026-07-28` revision.
+  package `@modelcontextprotocol/sdk` (frozen at `1.30.0`, bug fixes only) was
+  split into scoped packages: `@modelcontextprotocol/server`, `/client`, `/core`,
+  `/node`, `/express`, `/fastify`, `/hono`, `/codemod`, all at `2.0.0`. Those v2
+  packages are what implement the `2026-07-28` revision.
 
 So "MCP 2" usually means *SDK v2*, which implements the *2026-07-28 protocol
-revision*. Both are real; neither is something we should be on today.
+revision*. We are on both, as of 2026-09-05.
 
-## What changed in 2026-07-28
+## What 2026-07-28 changed, and where it landed here
 
-The headline is that **MCP became stateless**. The changes that actually bear on
-this server:
-
-| Change | Effect here |
+| Change | Here |
 | --- | --- |
-| Protocol-level sessions and `Mcp-Session-Id` **removed** (SEP-2567) | **Already done** — we went stateless on 2026-07-31, ahead of the migration |
-| `initialize`/`notifications/initialized` handshake **removed**; every request carries its protocol version and client capabilities in `_meta` (SEP-2575) | Needs SDK v2 |
-| New `server/discover` RPC that servers **MUST** implement | Needs SDK v2 |
-| HTTP GET endpoint + `resources/subscribe` replaced by `subscriptions/listen` | No impact — we expose no resources and no subscriptions |
-| SSE stream resumability (`Last-Event-ID`) **removed** | **Already done** — no SSE stream at all now |
-| `ping`, `logging/setLevel`, `notifications/roots/list_changed` **removed** | No impact — we use none of them |
-| All results carry a required `resultType` field | Needs SDK v2 |
-| Multi Round-Trip Requests replace server-initiated requests | No impact — we never initiate requests |
-| Tasks moved to the `io.modelcontextprotocol/tasks` extension | No impact — our tools are fast reads (the SDK already marks them `taskSupport: "forbidden"`) |
-| `ttlMs` + `cacheScope` **required** on `tools/list` results | Needs SDK v2 |
-| Servers **SHOULD** return `tools/list` in a deterministic order | **Already true** — registration order is fixed in `src/tools/index.ts` |
-| **Deprecated:** Roots, Sampling, Logging (12-month window) | No impact — we use none of them |
-| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — we use a bearer token, not OAuth |
+| Protocol-level sessions and `Mcp-Session-Id` **removed** (SEP-2567) | `createMcpHandler` builds a fresh server per request; nothing is held between calls |
+| `initialize`/`notifications/initialized` **removed**; every request carries its protocol version and client identity in `_meta` (SEP-2575) | The SDK validates the envelope; a request without it is refused, not served as legacy |
+| `server/discover` RPC that servers **MUST** implement | Answered by the SDK from the registered tool set |
+| Method and tool names travel in `Mcp-Method` / `Mcp-Name` HTTP headers | Allowed through CORS (`src/httpApp.ts`); nothing else to do |
+| HTTP GET endpoint + `resources/subscribe` replaced by `subscriptions/listen` | No impact — no resources, no subscriptions |
+| SSE resumability (`Last-Event-ID`) **removed** | No impact — no server→client stream |
+| `ping`, `logging/setLevel`, `notifications/roots/list_changed` **removed** | No impact — none used |
+| Results carry a required `resultType`; `tools/list` carries `ttlMs` + `cacheScope` | Emitted by the SDK |
+| Multi Round-Trip Requests replace server-initiated requests | No impact — we never initiate |
+| Tasks moved to the `io.modelcontextprotocol/tasks` extension | No impact — fast reads only |
+| **Deprecated:** Roots, Sampling, Logging (12-month window) | No impact — none used |
+| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — static bearer token |
 
 Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
 
-## Why not yet (2026-07-28)
+## How the migration was done (2026-09-05)
 
-Adopting the new revision today would **cost compatibility and buy nothing**:
+`@modelcontextprotocol/sdk@1.30.0` → the v2 packages. What actually changed:
 
-1. **The SDK is three days old and beta-labelled.** The v2 packages were
-   published 2026-07-28; the upstream release notes call it the *"first beta
-   release of SDK v2"*. This package is published to npm and installed by real
-   users — it is the wrong place to be an early adopter.
-2. **No client speaks it yet.** The documented consumers (Claude Code, Cursor,
-   Windsurf) negotiate `2025-11-25` or older. A server that only spoke
-   `2026-07-28` would be unusable by every one of them today.
-3. **There is no deadline.** The new feature-lifecycle policy guarantees a
-   **minimum twelve-month** window between deprecation and removal, and nothing
-   we use is even deprecated.
-4. **The expensive half is already done.** The architectural change in this
-   revision is statelessness, and we took that on the v1 SDK (below). What
-   remains is mechanical: an SDK swap plus `server/discover`.
+- **`src/server.ts`** — unchanged in shape: one `createServer({ config })` factory
+  that registers every tool. Both transports hand that factory to the SDK, which
+  calls it once per request (HTTP) or once per process (stdio).
+- **`src/stdio.ts`** — `serveStdio(factory, { legacy: "reject" })`.
+- **`src/httpApp.ts`** — `createMcpExpressApp` (Host/Origin validation, JSON body)
+  + `createMcpHandler(factory, { legacy: "reject" })` + `toNodeHandler`, mounted
+  with `app.all("/mcp")`. The hand-written 405s for `GET`/`DELETE`, the session
+  plumbing and the JSON-vs-SSE switch are gone; the SDK owns all three. The
+  bearer gate, the CORS response headers and the in-flight cap stay as plain
+  middleware — they are product decisions the SDK does not make.
+- **Every tool** — `inputSchema`/`outputSchema` are `z.object(...)` schemas rather
+  than raw shapes (v2 accepts any Standard Schema with JSON output; raw shapes
+  are the deprecated overload).
+- **`scripts/smoke.mjs` and `test/httpApp.test.ts`** — drive the built server
+  through `@modelcontextprotocol/client` pinned to `2026-07-28`
+  (`versionNegotiation: { mode: { pin } }`). The client's default negotiation is
+  the 2025 connect sequence, which this server refuses — the test asserts that
+  refusal explicitly so a silently re-enabled legacy path cannot pass.
 
-**Re-evaluate when** the v2 packages drop the beta framing *and* a mainstream
-client ships `2026-07-28` negotiation — whichever is later. Upstream publishes a
-`@modelcontextprotocol/codemod` package to automate most of the migration.
+Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
+`StdioServerTransport`, no `sessionIdGenerator`, no `/server-legacy` shim.
 
-## What we did adopt now (2026-07-31)
-
-### Stateless Streamable HTTP
-
-`src/http.ts` was rewritten from one-server-per-session to one-server-per-request:
-
-- **Removed:** the session map, `Mcp-Session-Id` handling, the idle-eviction
-  sweep, `INFRAWEAVER_MCP_MAX_SESSIONS`, `INFRAWEAVER_MCP_SESSION_TTL_MS`, the
-  `GET /mcp` SSE stream and the `DELETE /mcp` teardown. `GET`/`DELETE` now
-  answer `405` with an explanatory JSON-RPC error rather than a bare 404, so a
-  client built against the old contract fails diagnosably.
-- **Added:** `sessionIdGenerator: undefined` (stateless) + `enableJsonResponse`
-  (plain JSON body instead of an SSE frame), and `INFRAWEAVER_MCP_MAX_INFLIGHT` to
-  bound concurrency now that there are no sessions to cap.
-- **Kept:** every security control — bind safety, bearer auth, DNS-rebinding
-  Host allow-list, closed-by-default CORS.
-
-This is correct on its own merits, independent of the spec: no tool in this
-server carries state between calls, so a session only ever held a server instance
-we can rebuild for free. It also removes a class of "unknown or expired session"
-failures and lets the server scale horizontally with no sticky routing.
-
-Verified end-to-end: `tools/list` answers with no prior handshake and no session
-header; `GET /mcp` returns 405.
-
-### SDK 1.29.0 → 1.30.0
-
-Latest of the v1 line. Same protocol revision, so no client-visible change.
-
-## Conformance notes (current revision)
+## Conformance notes
 
 Things worth not regressing:
 
 - **Every tool declares `outputSchema` and returns `structuredContent`** as well
-  as a human-readable text summary.
+  as a human-readable text summary; `test/httpApp.test.ts` asserts both over the
+  wire for every registered tool.
 - **Every tool carries annotations** (`readOnlyHint`, `openWorldHint`, and
   `destructiveHint` on the one write tool, `infraweaver_remediate`).
 - **Tool order is deterministic** — fixed registration order in
-  `src/tools/index.ts`. The new spec asks for this to improve client-side caching
-  and LLM prompt-cache hit rates; keep the order stable and append new tools at
-  the end of their group rather than inserting.
+  `src/tools/index.ts`. Keep it stable; append new tools at the end of their
+  group rather than inserting.
 - **Errors are actionable results, not transport crashes** — `guard()` in
   `src/tools/shared.ts` converts any throw into an `isError` result.
 - **We expose no resources, prompts, roots, sampling or logging** — which is why
   most of the 2026-07-28 removals and deprecations pass us by entirely.
+- **Legacy stays rejected.** Turning `legacy` to `"stateless"` would serve 2025-era
+  clients again; do that only as a deliberate decision with its own tests, never
+  as a quick fix for a client that has not upgraded.

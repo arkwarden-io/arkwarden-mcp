@@ -22,7 +22,7 @@
  * are mostly suppressed should look like that, rather than looking clean.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -241,8 +241,8 @@ export function registerFindings(
         "a repo whose findings are mostly suppressed does not read as clean. Concern ids from here are " +
         "the ones infraweaver_remediate can actually dispatch. Requires INFRAWEAVER_API_TOKEN with the " +
         "evidence:read scope. Private repos need a paid plan.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard(

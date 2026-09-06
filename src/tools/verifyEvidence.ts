@@ -24,7 +24,7 @@
  * (@infraweaver-io/attest), never here.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DEFAULT_EVIDENCE_FINGERPRINTS } from "../evidence/fingerprints.js";
 import { verifyEvidenceBundle } from "../evidence/verify.js";
@@ -119,8 +119,8 @@ export function registerVerifyEvidence(server: McpServer): void {
         "and covers the content_hash string. A bundle from the infraweaver ENGINE (the GitHub Action / CLI) is " +
         "signed under a different scheme — a DETACHED .sig over the file's exact bytes — and cannot be verified " +
         "here; use `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` for those.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     guard(

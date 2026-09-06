@@ -5,39 +5,33 @@
  * stdout is the JSON-RPC channel; all diagnostics go to stderr (see logger.ts).
  * Register the server as `infraweaver` in an MCP client with:
  *   claude mcp add infraweaver -e INFRAWEAVER_API_TOKEN=iwvr_… -- npx -y infraweaver-mcp
+ *
+ * Speaks the 2026-07-28 protocol revision only (`legacy: "reject"`): there is no
+ * `initialize` handshake to serve, every request carries its own protocol
+ * version and client identity in `_meta`, and a 2025-era client is refused with
+ * a diagnosable error rather than half-served.
  */
 
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { loadConfig } from "./config.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
-async function main(): Promise<void> {
-  const config = loadConfig();
-  const server = createServer({ config });
-  const transport = new StdioServerTransport();
+const config = loadConfig();
+const handle = serveStdio(() => createServer({ config }), { legacy: "reject" });
 
-  await server.connect(transport);
-  // Debug, not info: the client already knows the server is up (the MCP
-  // handshake completed), so on stderr in an IDE's server-log pane this is pure
-  // noise. What it actually answers — which API URL, was a token seen — is a
-  // troubleshooting question, so it belongs behind INFRAWEAVER_MCP_LOG_LEVEL=debug.
-  logger.debug("stdio server ready", {
-    apiUrl: config.apiUrl,
-    authenticated: config.apiToken !== null,
-  });
-
-  const shutdown = (signal: string) => {
-    logger.info(`received ${signal}, shutting down`);
-    void server.close().finally(() => process.exit(0));
-  };
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-}
-
-main().catch((error) => {
-  logger.error("fatal", {
-    error: error instanceof Error ? error.message : String(error),
-  });
-  process.exit(1);
+// Debug, not info: the client already knows the server is up, so on stderr in
+// an IDE's server-log pane this is pure noise. What it actually answers — which
+// API URL, was a token seen — is a troubleshooting question, so it belongs
+// behind INFRAWEAVER_MCP_LOG_LEVEL=debug.
+logger.debug("stdio server ready", {
+  apiUrl: config.apiUrl,
+  authenticated: config.apiToken !== null,
 });
+
+function shutdown(signal: string): void {
+  logger.info(`received ${signal}, shutting down`);
+  void handle.close().finally(() => process.exit(0));
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

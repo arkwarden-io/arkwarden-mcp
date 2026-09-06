@@ -1,6 +1,6 @@
 /** Register every infraweaver tool onto a server instance. */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { infraweaverClient } from "../api/client.js";
 import { registerCrosswalk } from "./crosswalk.js";
 import { registerEvidenceExport } from "./evidenceExport.js";

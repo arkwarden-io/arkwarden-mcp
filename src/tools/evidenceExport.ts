@@ -6,7 +6,7 @@
  * straight into `infraweaver_verify_evidence` for an offline signature check.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -62,8 +62,8 @@ export function registerEvidenceExport(
         "repository — per-control pass/fail verdicts mapped to a framework (Cyber Essentials by default). " +
         "The returned bundle is self-verifying; hand it to infraweaver_verify_evidence to confirm its " +
         "signature offline. Requires INFRAWEAVER_API_TOKEN with the evidence:read scope.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("infraweaver_evidence_export", async ({ owner, repo, framework }) => {

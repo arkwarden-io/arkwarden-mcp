@@ -1,0 +1,232 @@
+/**
+ * infraweaver_remediation_status — the poll half of the one write tool — and the
+ * defensive defaults in both halves that remediate.test.ts does not reach.
+ *
+ * The status mapping is what an agent loops on: `terminal` decides when it stops
+ * polling, `prNumber`/`branch` are what it hands a human. Each `??`/`Array.isArray`
+ * default in the mapping exists so a partial Cloud response degrades to a schema-
+ * valid result rather than a thrown output-schema error; here each one gets the
+ * input that makes it fire.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { infraweaverClient } from "../src/api/client.ts";
+import { infraweaverApiError } from "../src/api/errors.ts";
+import { registerRemediate } from "../src/tools/remediate.ts";
+
+type Handler = (args: Record<string, unknown>) => Promise<{
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}>;
+
+type ClientStub = {
+  postJson?: (options: { path: string; body: unknown }) => Promise<unknown>;
+  getJson?: (options: { path: string; owner?: string; repo?: string }) => Promise<unknown>;
+};
+
+function setup(client: ClientStub) {
+  const handlers = new Map<string, Handler>();
+  const annotations = new Map<string, Record<string, unknown>>();
+  const server = {
+    registerTool: (
+      name: string,
+      cfg: { annotations?: Record<string, unknown> },
+      handler: Handler,
+    ) => {
+      handlers.set(name, handler);
+      annotations.set(name, cfg.annotations ?? {});
+    },
+  } as unknown as McpServer;
+  registerRemediate(server, client as infraweaverClient);
+  return { handlers, annotations };
+}
+
+describe("infraweaver_remediation_status", () => {
+  it("maps an open run: PR number, branch, non-terminal", async () => {
+    let captured: { path: string; owner?: string; repo?: string } | undefined;
+    const { handlers } = setup({
+      getJson: async (opts) => {
+        captured = opts;
+        return {
+          id: "rem-1",
+          state: "open",
+          terminal: false,
+          concernIds: ["c-crit"],
+          prNumber: 42,
+          branch: "infraweaver/fix-c-crit",
+          createdAt: "2026-09-05T08:00:00Z",
+        };
+      },
+    });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-1",
+    });
+
+    assert.equal(captured?.path, "/api/repo/acme/core/remediations/rem-1");
+    assert.equal(captured?.owner, "acme");
+    const s = result.structuredContent!;
+    assert.equal(s.remediationId, "rem-1");
+    assert.equal(s.state, "open");
+    assert.equal(s.terminal, false);
+    assert.equal(s.prNumber, 42);
+    assert.equal(s.branch, "infraweaver/fix-c-crit");
+    assert.deepEqual(s.concernIds, ["c-crit"]);
+    assert.equal(s.createdAt, "2026-09-05T08:00:00Z");
+    assert.match(result.content[0]!.text, /rem-1: open — PR #42 \(infraweaver\/fix-c-crit\)\.$/);
+  });
+
+  it("flags a terminal run so the agent stops polling", async () => {
+    const { handlers } = setup({
+      getJson: async () => ({
+        id: "rem-2",
+        state: "merged",
+        terminal: true,
+        concernIds: [],
+        prNumber: 7,
+        branch: null,
+        createdAt: "x",
+      }),
+    });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-2",
+    });
+    assert.equal(result.structuredContent?.terminal, true);
+    // A PR with no branch still renders — with a placeholder, not "null".
+    assert.match(result.content[0]!.text, /merged — PR #7 \(\?\) \[terminal\]\.$/);
+  });
+
+  it("degrades a partial response to schema-valid defaults instead of throwing", async () => {
+    const { handlers } = setup({ getJson: async () => ({}) });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-3",
+    });
+    const s = result.structuredContent!;
+    assert.equal(result.isError, undefined);
+    assert.equal(s.remediationId, "rem-3", "falls back to the id the caller asked about");
+    assert.equal(s.state, "unknown");
+    assert.equal(s.terminal, false);
+    assert.equal(s.prNumber, null);
+    assert.equal(s.branch, null);
+    assert.deepEqual(s.concernIds, []);
+    assert.equal(s.createdAt, "");
+    assert.match(result.content[0]!.text, /rem-3: unknown\.$/);
+  });
+
+  it("does not trust a non-array concernIds", async () => {
+    const { handlers } = setup({
+      getJson: async () => ({ id: "rem-4", state: "requested", concernIds: "c-1" }),
+    });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-4",
+    });
+    assert.deepEqual(result.structuredContent?.concernIds, []);
+  });
+
+  it("URL-encodes the remediation id", async () => {
+    let captured: { path: string } | undefined;
+    const { handlers } = setup({
+      getJson: async (opts) => {
+        captured = opts;
+        return {};
+      },
+    });
+    await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "../other",
+    });
+    assert.equal(captured?.path, "/api/repo/acme/core/remediations/..%2Fother");
+  });
+
+  it("reports a 404 as a readable error result", async () => {
+    const { handlers } = setup({
+      getJson: async () => {
+        throw new infraweaverApiError(404, "Not found for acme/core.");
+      },
+    });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-9",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /Not found/);
+  });
+
+  it("is read-only, while the dispatch tool is declared a non-destructive mutation", () => {
+    const { annotations } = setup({});
+    assert.equal(annotations.get("infraweaver_remediation_status")?.readOnlyHint, true);
+    const dispatch = annotations.get("infraweaver_remediate")!;
+    assert.equal(dispatch.readOnlyHint, false);
+    assert.equal(dispatch.destructiveHint, false);
+  });
+});
+
+describe("infraweaver_remediate — response defaults", () => {
+  it("derives count from concernIds when the Cloud omits it, and nulls a missing threshold", async () => {
+    const { handlers } = setup({
+      postJson: async () => ({ remediationId: "rem-5", state: "requested", concernIds: ["a", "b"] }),
+    });
+    const result = await handlers.get("infraweaver_remediate")!({
+      owner: "acme",
+      repo: "core",
+      concernIds: ["a", "b"],
+    });
+    const s = result.structuredContent!;
+    assert.equal(s.count, 2);
+    assert.equal(s.severityThreshold, null);
+    assert.match(result.content[0]!.text, /2 findings \(id rem-5\)/);
+  });
+
+  it("counts zero and pluralises correctly when nothing was dispatched", async () => {
+    const { handlers } = setup({
+      postJson: async () => ({ remediationId: "rem-6", state: "requested" }),
+    });
+    const result = await handlers.get("infraweaver_remediate")!({
+      owner: "acme",
+      repo: "core",
+      concernIds: ["a"],
+    });
+    assert.equal(result.structuredContent?.count, 0);
+    assert.deepEqual(result.structuredContent?.concernIds, []);
+    assert.match(result.content[0]!.text, /0 findings/);
+  });
+
+  it("uses the singular for exactly one finding", async () => {
+    const { handlers } = setup({
+      postJson: async () => ({ remediationId: "rem-7", state: "requested", count: 1, concernIds: ["a"] }),
+    });
+    const result = await handlers.get("infraweaver_remediate")!({
+      owner: "acme",
+      repo: "core",
+      concernIds: ["a"],
+    });
+    assert.match(result.content[0]!.text, /1 finding \(id rem-7\)/);
+  });
+
+  it("reports an unexpected throw generically, without a stack, and stays a result", async () => {
+    const { handlers } = setup({
+      postJson: async () => {
+        throw new Error("socket hang up");
+      },
+    });
+    const result = await handlers.get("infraweaver_remediate")!({
+      owner: "acme",
+      repo: "core",
+      concernIds: ["a"],
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /infraweaver_remediate tool failed unexpectedly: socket hang up/);
+    assert.doesNotMatch(result.content[0]!.text, /\n\s+at /);
+  });
+});

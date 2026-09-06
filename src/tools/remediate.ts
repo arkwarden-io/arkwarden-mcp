@@ -13,7 +13,7 @@
  * Dashboard → Settings → Tokens if the server reports the scope is missing.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -105,8 +105,8 @@ export function registerRemediate(
         "fix PR per concern for a human to review (it NEVER merges). Then poll infraweaver_remediation_status " +
         "with the returned id. Requires an org token with the remediate:write scope and the infraweaver " +
         "GitHub App installed on the org. Private repos need a paid plan.",
-      inputSchema: dispatchInput,
-      outputSchema: dispatchOutput,
+      inputSchema: z.object(dispatchInput),
+      outputSchema: z.object(dispatchOutput),
       // A genuine mutation (triggers CI + opens a PR): not read-only.
       annotations: {
         readOnlyHint: false,
@@ -151,8 +151,8 @@ export function registerRemediate(
         "(requested → dispatched → open → merged/closed, or failed/timed_out), the PR number + branch once " +
         "a fix PR is opened, and a `terminal` flag telling you when to stop polling. Requires the " +
         "remediate:write scope.",
-      inputSchema: statusInput,
-      outputSchema: statusOutput,
+      inputSchema: z.object(statusInput),
+      outputSchema: z.object(statusOutput),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard(

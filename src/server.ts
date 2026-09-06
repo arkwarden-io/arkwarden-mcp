@@ -6,7 +6,7 @@
  * what lets the two transports expose an identical toolset.
  */
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { infraweaverClient } from "./api/client.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";

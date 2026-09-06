@@ -6,7 +6,7 @@
  * framework's control mapping (402 when the org isn't entitled to a paid pack).
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
@@ -43,8 +43,8 @@ export function registerCrosswalk(
         "framework for the " +
         "manifest of available frameworks, or with a framework id for its control mapping. Useful to " +
         "explain WHY a finding matters for compliance. Requires INFRAWEAVER_API_TOKEN.",
-      inputSchema: inputShape,
-      outputSchema: outputShape,
+      inputSchema: z.object(inputShape),
+      outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("infraweaver_crosswalk", async ({ framework }) => {

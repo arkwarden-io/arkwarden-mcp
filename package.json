@@ -54,6 +54,7 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "typecheck:all": "npm run typecheck && npm run typecheck:tests",
     "test": "tsx --test test/*.test.ts",
+    "test:coverage": "node --import tsx --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=97 --test-coverage-branches=84 --test-coverage-functions=94 --test \"test/*.test.ts\"",
     "knip": "knip",
     "smoke": "npm run build && node scripts/smoke.mjs",
     "fingerprint": "node scripts/derive-fingerprint.mjs",
@@ -61,12 +62,15 @@
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/express": "^2.0.0",
+    "@modelcontextprotocol/node": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
     "express": "^5.2.1",
     "sigstore": "^5.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
     "@types/express": "^5.0.6",
     "@types/node": "^26.2.0",
     "knip": "^6.33.0",

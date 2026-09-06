@@ -23,6 +23,7 @@ All tools are read-only **except `infraweaver_remediate`**, the single write pat
 ## Requirements
 
 - Node.js ≥ 20.10
+- An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 - A infraweaver Cloud org token (`iwvr_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `infraweaver_evidence_export` additionally needs the `evidence:read` scope; `infraweaver_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the infraweaver GitHub App installed on the org.
 
 ## Configuration
@@ -39,8 +40,8 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `PORT` | `3010` | HTTP transport only. |
 | `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required** (the server refuses to boot without it). |
 | `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. `/healthz` stays open. |
-| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | `127.0.0.1,localhost` | HTTP transport DNS-rebinding Host allow-list. |
-| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients). |
+| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list. Set it to the hostnames clients dial when binding off loopback. |
+| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients), as full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
 
 ## Install & build
@@ -100,7 +101,7 @@ npm run start:http          # listens on http://127.0.0.1:3010/mcp
 
 It binds **loopback only** by default, ships with DNS-rebinding protection on by default, and keeps CORS off until you set `INFRAWEAVER_MCP_ALLOWED_ORIGINS`. A `Dockerfile` is included for hosting.
 
-The transport is **stateless**: every request is self-contained, so there is no `Mcp-Session-Id`, no initialize handshake to maintain, and no server→client SSE stream (`POST /mcp` is the only method; `GET`/`DELETE` answer `405`). Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. This also tracks where the protocol is going — the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog) removes protocol-level sessions outright. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
+The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
 To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0` **and** a bearer token — the server refuses to boot exposed-without-auth, because `/mcp` proxies infraweaver Cloud under this server's single org token:
 
@@ -138,6 +139,7 @@ Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any 
 - **404 Not found** — the repo isn't connected to this org yet, or hasn't reported a run.
 - **"no public report" from `infraweaver_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
 - **Nothing shows in the client** — check the client's MCP server logs (this server logs to **stderr**; stdout is reserved for JSON-RPC).
+- **`Unsupported protocol version: 2025-11-25` (`-32022`)** — the client is speaking the 2025-era protocol. This server implements `2026-07-28` only; upgrade the client (or, for the SDK's own `Client`, pin it: `versionNegotiation: { mode: { pin: "2026-07-28" } }`).
 
 ## Releasing
 
