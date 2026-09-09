@@ -1,0 +1,20 @@
+{
+  "note": "Cross-repo contract for the evidence bundle's detached signature block. The Cloud SIGNER is infraweaver-ui/src/domain/evidence/evidence.ts (signEvidenceBundle); the offline VERIFIER is infraweaver-mcp/src/evidence/verify.ts, which publishes publicly to npm and shares no dependency with the Cloud. Nothing builds or fails when the two drift — genuine bundles simply stop verifying, and an auditor holding a real artefact is told it is not real. That is not hypothetical: the signer shipped without public_key/fingerprint_sha256 while the verifier required both, so every Cloud-signed bundle failed to verify outright. This fixture pins the pair. The private key is TEST-ONLY, generated for this file and used nowhere else — it signs nothing real and pins no production key. Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
+  "private_key_pkcs8_pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAES51tuXdacudRvuJL3GrZ2oLvTYTd09QO/u8vJVqz5\n-----END PRIVATE KEY-----\n",
+  "key_id": "contract-test-key",
+  "signed_at": "2026-09-09T00:00:00.000Z",
+  "content_hash": "sha256:16e681b4d0b7a2ccb24324ef0c82f91538988f6eacec7188ce50fd70750e52a0",
+  "signature": {
+    "algorithm": "ed25519",
+    "key_id": "contract-test-key",
+    "public_key": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEArFEgM+6LghvXO8e+sCYQs2Bq+48WAlmRjnXKKbBC3YQ=\n-----END PUBLIC KEY-----\n",
+    "fingerprint_sha256": "960f696d6493afedb65e9dd66d9cd8379807d2fab98f1ae8f88e45bf7b350bdc",
+    "signature": "xxs/Xrz4nwtdsC4lMG3jlQAMK1WJcyJigDm1ejiz5gbLKxMn+9dBmO9Bpg41y5B0L4E3czgFBakHqzfdyehKDA==",
+    "signed_at": "2026-09-09T00:00:00.000Z"
+  },
+  "rules": [
+    "The signature is DETACHED over the UTF-8 bytes of the content_hash STRING, not over the bundle body. Adding fields to the signature block therefore changes no digest, which is what makes widening it safe.",
+    "public_key is the SPKI PEM of the signing key's public half, derived from the private key at signing time so it cannot disagree with the signature beside it.",
+    "fingerprint_sha256 is the sha256 hex over the SPKI DER of that same key. It is what a verifier compares against a published pin; the embedded key alone proves nothing, since an attacker can sign with their own key and embed it."
+  ]
+}

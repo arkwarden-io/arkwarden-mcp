@@ -54,3 +54,23 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # Mechanically enforce the SHA-pinning the workflows follow by hand: every
+  # third-party `uses:` must be a full commit SHA, and the `# vX.Y.Z` comment
+  # beside it must name the tag that SHA carries. Check-only (skip_push +
+  # fix:false) — it never commits. Same job as the engine repo's test.yml.
+  pinact:
+    name: Action SHA pinning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: suzuki-shunsuke/pinact-action@896d595f299e71d65b9d28349d6956abe144390a # v3.0.0
+        with:
+          skip_push: "true"
+          fix: "false"
+          verify: "true"

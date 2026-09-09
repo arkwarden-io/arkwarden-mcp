@@ -17,9 +17,11 @@
  * likewise leaves the out-of-band fingerprint comparison to the auditor.
  *
  * The `canonicalize` here is a byte-for-byte port of the Cloud signer's
- * (`infraweaver-ui/src/features/api/evidence.ts`): stable key ordering, dropped
+ * (`infraweaver-ui/src/domain/evidence/evidence.ts`, whose canonicaliser comes
+ * from `@infraweaver-io/core/contentHash`): stable key ordering, dropped
  * `undefined`, arrays preserved. Any drift would make valid bundles fail, so the
- * two are pinned by `verify.test.ts`.
+ * two are pinned by `contracts/content-hash.json`, and the signature block the
+ * Cloud emits is pinned by `contracts/evidence-signature.json`.
  */
 
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";

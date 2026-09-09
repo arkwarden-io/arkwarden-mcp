@@ -1,0 +1,43 @@
+name: PR title
+
+# release-please derives this package's version from the Conventional-Commit
+# prefix of the squash-merged PR title (release-please-config.json lists
+# feat / fix / perf / deps / docs / refactor / test / chore as changelog
+# sections). A title that does not parse ships as no release, silently. This
+# check fails the PR before that can happen; it reads the title from the event
+# payload only and needs no checkout and no secret.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventional-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            deps
+            docs
+            refactor
+            test
+            chore
+            build
+            ci
+            revert
+          requireScope: false
+          validateSingleCommit: false
