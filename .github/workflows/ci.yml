@@ -74,3 +74,33 @@ jobs:
           skip_push: "true"
           fix: "false"
           verify: "true"
+
+  # Static analysis of the workflows themselves. pinact proves every `uses:` is
+  # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning
+  # does not — overbroad `permissions:`, template injection via untrusted
+  # `github.*` interpolation, credential persistence, publish-credential
+  # handling. Same job as the engine repo's test.yml and the Cloud's
+  # security-scan.yml.
+  #
+  # GATING: `advanced-security: false` skips the SARIF upload and the action
+  # exits with zizmor's own code, so any finding fails the job. `annotations:
+  # true` puts findings on the PR diff instead, and needs no `security-events`
+  # permission. The baseline was clean when this landed, so there is no
+  # .github/zizmor.yml; an accepted deviation would go there, one rule at a
+  # time with its reasoning (the sibling repos' files show the style), never
+  # as a blanket `disable: true`.
+  zizmor:
+    name: Workflow lint (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@70fb788f84895a7701f5643d103d587e460b5c99 # v0.6.3
+        with:
+          advanced-security: false
+          annotations: true
+          persona: regular
