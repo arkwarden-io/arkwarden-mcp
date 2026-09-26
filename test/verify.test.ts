@@ -191,3 +191,36 @@ test("an unsigned bundle is intact but not verified-as-signed", () => {
   assert.equal(result.verified, false);
   assert.ok(result.issues.some((i) => /unsigned/i.test(i)));
 });
+
+test("a non-Ed25519 key labelled ed25519 is refused, even with a signature valid under its own scheme", () => {
+  // `crypto.verify(null, …)` picks the scheme from the KEY. An RSA key signs
+  // `null`-digest PKCS#1 happily, so without a key-type check this bundle's
+  // signature verified while it claimed to be Ed25519.
+  const bundle = buildSignedBundle();
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const spkiDer = publicKey.export({ type: "spki", format: "der" });
+  bundle.signature.public_key = publicKey
+    .export({ type: "spki", format: "pem" })
+    .toString();
+  bundle.signature.fingerprint_sha256 = createHash("sha256")
+    .update(spkiDer)
+    .digest("hex");
+  bundle.signature.signature = edSign(
+    null,
+    Buffer.from(bundle.content_hash),
+    privateKey,
+  ).toString("base64");
+
+  const result = verifyEvidenceBundle(bundle, {
+    pinnedFingerprints: [fingerprintOf(bundle)],
+  });
+  assert.equal(result.hashMatches, true);
+  assert.equal(result.signatureValid, false);
+  assert.equal(result.verified, false);
+  assert.ok(
+    result.issues.some((i) => /rsa key, but the bundle claims ed25519/.test(i)),
+    JSON.stringify(result.issues),
+  );
+});

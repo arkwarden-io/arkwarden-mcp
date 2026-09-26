@@ -23,6 +23,26 @@ export function isLoopbackBind(addr: string): boolean {
 }
 
 /**
+ * Reduce a Host allow-list entry to the bare hostname the SDK compares. The SDK
+ * reads a request's Host header as `new URL("http://" + host).hostname` — port
+ * dropped, lowercased, IPv6 kept in brackets — so an entry written the older
+ * `host:port` way (`mcp.example.com:3010`) never matched and 403'd every
+ * request. Running the entry through the same parser gives the same spelling.
+ */
+export function allowedHostname(entry: string): string {
+  const e = entry.trim();
+  // A bare IPv6 literal (`::1`) is not a valid URL authority; bracket it first.
+  const authority =
+    !e.startsWith("[") && e.indexOf(":") !== e.lastIndexOf(":") ? `[${e}]` : e;
+  try {
+    return new URL(`http://${authority}`).hostname;
+  } catch {
+    // Unparseable: kept as written, so it matches nothing — fails closed.
+    return e.toLowerCase();
+  }
+}
+
+/**
  * Refuse to expose the server without auth. Throws when `bindAddress` is
  * non-loopback and no `authToken` is configured — the one combination that
  * turns /mcp into an open proxy. Returns silently otherwise.

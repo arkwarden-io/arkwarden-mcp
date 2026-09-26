@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write # OIDC trusted publishing + provenance (provenance requires a public repo)
+      id-token: write # OIDC trusted publishing
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -59,5 +59,8 @@ jobs:
 
       # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC id-token for a
       # short-lived registry credential via the configured trusted publisher.
+      # No --provenance: npm cannot generate provenance from a PRIVATE repo, and
+      # asking for it fails the publish. Trusted publishing attaches provenance
+      # on its own once the repo is public, with no flag needed.
       - name: Publish
-        run: npm publish --provenance --access public
+        run: npm publish --access public

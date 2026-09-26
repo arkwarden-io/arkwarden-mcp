@@ -18,11 +18,33 @@
  */
 
 import { createHash, X509Certificate } from "node:crypto";
-import { type Bundle, verify as sigstoreVerify } from "sigstore";
+import type { Bundle } from "sigstore";
 
 /** Every GitHub Actions OIDC token is issued by this fixed issuer — safe to pin. */
 const GITHUB_ACTIONS_OIDC_ISSUER =
   "https://token.actions.githubusercontent.com";
+
+/** Thrown when the `sigstore` library cannot be loaded on this Node. */
+export class KeylessUnavailableError extends Error {}
+
+/**
+ * `sigstore` is imported lazily, on the first keyless verify. Its dependency
+ * graph needs a newer Node than this package's floor (one of its transitive
+ * deps `require()`s an ESM-only module), so a static import made the WHOLE
+ * server crash on load on an older Node. Loaded here, only this one tool
+ * needs the newer Node, and it says so instead of taking every tool down.
+ */
+async function loadSigstore(): Promise<typeof import("sigstore")> {
+  try {
+    return await import("sigstore");
+  } catch (error) {
+    throw new KeylessUnavailableError(
+      `Keyless (Sigstore) verification is unavailable on Node ${process.version}: the sigstore library failed to load (${
+        error instanceof Error ? error.message : String(error)
+      }). Upgrade to a Node that sigstore's own \`engines\` range accepts; every other tool works on this Node.`,
+    );
+  }
+}
 
 export interface KeylessVerifyResult {
   /** DSSE signature valid, cert chains to the Sigstore root, Rekor inclusion holds,
@@ -33,8 +55,9 @@ export interface KeylessVerifyResult {
   /** The cert SAN URI — the exact workflow identity that signed (e.g.
    *  `https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main`). */
   identityUri: string | null;
-  /** True when `identityUri` is under `https://github.com/{owner}/{repo}/`. Null
-   *  when no repo was supplied to check against. */
+  /** True when `identityUri` is under `https://github.com/{owner}/{repo}/` — or
+   *  under `https://github.com/{owner}/` when only an owner was supplied. Null
+   *  when no owner was supplied to check against. */
   repoMatches: boolean | null;
   /** True when the in-toto subject digest equals the sha256 of the supplied
    *  artifact bytes. Null when no artifact was supplied. */
@@ -93,6 +116,14 @@ export function sanBelongsToRepo(
   return uri.toLowerCase().startsWith(prefix);
 }
 
+/** Does a workflow-identity SAN belong to any repo of `owner`? Same prefix check
+ *  as {@link sanBelongsToRepo}, one path segment shorter (the `/` boundary keeps
+ *  `acme` from matching `acme-evil`). */
+export function sanBelongsToOwner(uri: string, owner: string): boolean {
+  const prefix = `https://github.com/${owner}/`.toLowerCase();
+  return uri.toLowerCase().startsWith(prefix);
+}
+
 /** The in-toto Statement carried in the bundle's DSSE envelope payload (base64). */
 export function inTotoStatementOf(bundle: Bundle): {
   predicateType?: string;
@@ -111,7 +142,8 @@ export function inTotoStatementOf(bundle: Bundle): {
 export interface KeylessVerifyOptions {
   /** The evidence artifact bytes, to bind the attestation to the file you hold. */
   artifactBytes?: string | Buffer;
-  /** Assert the signing workflow belongs to this repo (SAN prefix check). */
+  /** Assert the signing workflow belongs to this owner — and to `owner/repo`
+   *  when `repo` is given too (SAN prefix check). `repo` alone asserts nothing. */
   owner?: string;
   repo?: string;
   /** Assert an EXACT signing identity (the full cert SAN URI). Stricter than the
@@ -172,6 +204,8 @@ export async function verifyKeylessBundle(
     }
   }
 
+  // An owner on its own is still an assertion: skipping it would let ANY
+  // GitHub workflow pass for a caller who asked "was this signed by acme?".
   let repoMatches: boolean | null = null;
   if (options.owner && options.repo) {
     repoMatches =
@@ -182,11 +216,20 @@ export async function verifyKeylessBundle(
         `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}/${options.repo}.`,
       );
     }
+  } else if (options.owner) {
+    repoMatches =
+      identityUri !== null && sanBelongsToOwner(identityUri, options.owner);
+    if (!repoMatches) {
+      issues.push(
+        `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}.`,
+      );
+    }
   }
 
+  const sigstore = await loadSigstore();
   let signatureValid = false;
   try {
-    await sigstoreVerify(bundle, {
+    await sigstore.verify(bundle, {
       certificateIssuer: GITHUB_ACTIONS_OIDC_ISSUER,
       ...(options.expectedIdentityUri
         ? { certificateIdentityURI: options.expectedIdentityUri }

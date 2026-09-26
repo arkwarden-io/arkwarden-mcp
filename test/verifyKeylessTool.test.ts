@@ -11,7 +11,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { registerVerifyKeyless } from "../src/tools/verifyKeyless.ts";
+import type { KeylessVerifyResult } from "../src/evidence/keylessVerify.ts";
+import { keylessVerdict, registerVerifyKeyless } from "../src/tools/verifyKeyless.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
   content: Array<{ type: "text"; text: string }>;
@@ -90,5 +91,46 @@ describe("infraweaver_verify_keyless", () => {
     assert.equal(s.digestMatches, false);
     assert.equal(typeof s.artifactDigest, "string", "the supplied bytes are hashed regardless");
     assert.match(s.artifactDigest as string, /^[0-9a-f]{64}$/);
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * The verdict wording. A verified result with no identity assertion proves only
+ * that SOME GitHub Actions workflow signed — any repo's, an attacker's included —
+ * so it must not read as AUTHENTIC. (A real verified result needs a live
+ * Fulcio-issued bundle, so the wording is pinned on the pure function.)
+ * -------------------------------------------------------------------------- */
+
+describe("keylessVerdict", () => {
+  const verified: KeylessVerifyResult = {
+    verified: true,
+    issuer: "https://token.actions.githubusercontent.com",
+    identityUri: "https://github.com/evil/fork/.github/workflows/x.yml@refs/heads/main",
+    repoMatches: null,
+    digestMatches: true,
+    attestedDigest: "a".repeat(64),
+    artifactDigest: "a".repeat(64),
+    predicateType: null,
+    issues: [],
+  };
+
+  it("does NOT say AUTHENTIC when no identity was asserted", () => {
+    const text = keylessVerdict(verified, false);
+    assert.doesNotMatch(text, /AUTHENTIC/);
+    assert.match(text, /^SIGNED BY A GITHUB ACTIONS WORKFLOW \(identity not asserted\)/);
+    assert.match(text, /evil\/fork/, "names the workflow that actually signed");
+    assert.match(text, /owner \(and repo\) or expectedIdentityUri/);
+  });
+
+  it("says AUTHENTIC once an identity assertion held", () => {
+    const text = keylessVerdict({ ...verified, repoMatches: true }, true);
+    assert.match(text, /^AUTHENTIC — signed by https:\/\/github\.com\/evil\/fork\//);
+    assert.match(text, /binds the supplied evidence/);
+  });
+
+  it("is NOT VERIFIED whenever verification failed, asserted or not", () => {
+    for (const asserted of [true, false]) {
+      assert.equal(keylessVerdict({ ...verified, verified: false }, asserted), "NOT VERIFIED — see issues.");
+    }
   });
 });

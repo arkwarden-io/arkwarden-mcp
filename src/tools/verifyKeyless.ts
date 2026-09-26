@@ -14,8 +14,34 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Bundle } from "sigstore";
-import { verifyKeylessBundle } from "../evidence/keylessVerify.js";
+import {
+  type KeylessVerifyResult,
+  KeylessUnavailableError,
+  verifyKeylessBundle,
+} from "../evidence/keylessVerify.js";
 import { fail, guard, ok } from "./shared.js";
+
+/**
+ * The headline for a keyless result. Sigstore plus the pinned issuer only proves
+ * SOME GitHub Actions workflow signed — any repo's. So "AUTHENTIC" is reserved
+ * for a result where the caller asserted WHO (an owner, owner/repo or an exact
+ * identity URI) and it held; without that, the verdict says what was proven and
+ * no more.
+ */
+export function keylessVerdict(
+  result: KeylessVerifyResult,
+  identityAsserted: boolean,
+): string {
+  if (!result.verified) return "NOT VERIFIED — see issues.";
+  const binds = result.digestMatches ? " and binds the supplied evidence" : "";
+  if (!identityAsserted) {
+    return (
+      `SIGNED BY A GITHUB ACTIONS WORKFLOW (identity not asserted) — ${result.identityUri ?? "an unidentified workflow"}` +
+      `${binds}. Any GitHub workflow would have passed this check; pass owner (and repo) or expectedIdentityUri to assert who signed.`
+    );
+  }
+  return `AUTHENTIC — signed by ${result.identityUri ?? "a GitHub Actions workflow"}${binds}.`;
+}
 
 const outputShape = {
   verified: z
@@ -93,17 +119,23 @@ export function registerVerifyKeyless(server: McpServer): void {
           parsed = bundle as unknown as Bundle;
         }
 
-        const result = await verifyKeylessBundle(parsed, {
-          ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
-          ...(owner ? { owner } : {}),
-          ...(repo ? { repo } : {}),
-          ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
-        });
+        let result: KeylessVerifyResult;
+        try {
+          result = await verifyKeylessBundle(parsed, {
+            ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
+            ...(owner ? { owner } : {}),
+            ...(repo ? { repo } : {}),
+            ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
+          });
+        } catch (error) {
+          if (error instanceof KeylessUnavailableError) return fail(error.message);
+          throw error;
+        }
 
-        const verdict = result.verified
-          ? `AUTHENTIC — signed by ${result.identityUri ?? "a GitHub Actions workflow"}` +
-            `${result.digestMatches ? " and binds the supplied evidence" : ""}.`
-          : "NOT VERIFIED — see issues.";
+        const verdict = keylessVerdict(
+          result,
+          Boolean(owner || expectedIdentityUri),
+        );
         const detail =
           result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
         return ok(`${verdict}${detail}`, { ...result });

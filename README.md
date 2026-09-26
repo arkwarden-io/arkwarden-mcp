@@ -22,7 +22,7 @@ All tools are read-only **except `infraweaver_remediate`**, the single write pat
 
 ## Requirements
 
-- Node.js ≥ 20.10
+- Node.js ≥ 20.10 — except `infraweaver_verify_keyless`, which loads `sigstore` on first use and needs a Node its `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
 - An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 - A infraweaver Cloud org token (`iwvr_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `infraweaver_evidence_export` additionally needs the `evidence:read` scope; `infraweaver_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the infraweaver GitHub App installed on the org.
 
@@ -40,7 +40,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `PORT` | `3010` | HTTP transport only. |
 | `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required** (the server refuses to boot without it). |
 | `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. `/healthz` stays open. |
-| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list. Set it to the hostnames clients dial when binding off loopback. |
+| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
 | `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients), as full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
 
@@ -81,7 +81,11 @@ Then ask your agent things like:
 - *"List the critical and high findings for `acme/platform-core`."* → `infraweaver_findings`
 - *"Export the Cyber Essentials evidence and verify it offline."* → `infraweaver_evidence_export` → `infraweaver_verify_evidence`
 
-> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — supply pins via `expectedFingerprint` or `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once infraweaver Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When a fingerprint matches, the tool reports `provenanceConfirmed: true`; with no matching pin it returns `provenanceConfirmed: null` and flags the gap.
+> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once infraweaver Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true`; with no pin at all it returns `provenanceConfirmed: null` and flags the gap. The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as infraweaver provenance. `pinSource` always says which pin matched.
+>
+> **Where the fingerprint comes from.** infraweaver Cloud serves its current evidence signing key at `/.well-known/infraweaver-evidence-keys.json` on the Cloud origin — each entry's `fingerprint_sha256` is the value to pin in `INFRAWEAVER_EVIDENCE_FINGERPRINTS`. Fetch it yourself over HTTPS from the origin you trust; this server never fetches pins.
+>
+> **`key_id` and `signed_at` are unsigned.** Only `content_hash` is covered by the signature. The `signature.keyId` and `signature.signedAt` the tool returns are copied from the bundle as-is, so anyone holding it can rewrite them without breaking the signature — they identify, they do not authenticate, and the tool never uses them for a verdict.
 
 **Cloud bundles only — there are two signing schemes.** `infraweaver_verify_evidence` verifies a **Cloud** bundle: the signature is *embedded* under `signature.signature` and covers the UTF-8 bytes of the `content_hash` string, so the bundle is self-contained. A bundle produced by the **engine** (the infraweaver GitHub Action or CLI) is signed the other way: a *detached* `.sig` file beside it, over the artefact file's **exact bytes**, with the bundle embedding only signature metadata (`signature.detached_signature`) and no `content_hash` at all.
 

@@ -22,10 +22,10 @@
 
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler } from "@modelcontextprotocol/server";
-import type { Express } from "express";
+import { createMcpHandler, localhostAllowedHostnames } from "@modelcontextprotocol/server";
+import type { ErrorRequestHandler, Express } from "express";
 import type { Config } from "./config.js";
-import { bearerMatches } from "./httpSecurity.js";
+import { allowedHostname, bearerMatches, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
@@ -35,7 +35,8 @@ export interface HttpAppOptions {
   host: string;
   /** Bearer token gating /mcp; null leaves the endpoint open (loopback only). */
   authToken: string | null;
-  /** Host allow-list for DNS-rebinding protection (required off loopback). */
+  /** Host allow-list for DNS-rebinding protection (required off loopback).
+   *  Hostnames; a `:port` suffix is ignored, as the SDK compares hostnames only. */
   allowedHosts: string[];
   /** CORS origin allow-list; empty keeps CORS off. */
   allowedOrigins: string[];
@@ -52,12 +53,25 @@ export interface HttpApp {
 export function createHttpApp(options: HttpAppOptions): HttpApp {
   const { config, host, authToken, allowedHosts, allowedOrigins, maxInflight } = options;
 
+  // The SDK only turns on its own localhost Host/Origin validation for a bind of
+  // exactly 127.0.0.1, localhost or ::1. Any other loopback bind (127.0.0.2,
+  // LOCALHOST) would get NO DNS-rebinding protection, so for loopback the lists
+  // are always spelled out: the localhost names plus the bind address a client
+  // actually dials.
+  const loopbackHostnames = isLoopbackBind(host)
+    ? [...new Set([...localhostAllowedHostnames(), allowedHostname(host)])]
+    : [];
+  const hostnames =
+    allowedHosts.length > 0 ? allowedHosts.map(allowedHostname) : loopbackHostnames;
   // The SDK validates Origin by HOSTNAME; the CORS echo below needs the full
   // origin. One env var, two spellings.
-  const allowedOriginHostnames = allowedOrigins.map((origin) => new URL(origin).hostname);
+  const allowedOriginHostnames =
+    allowedOrigins.length > 0
+      ? allowedOrigins.map((origin) => new URL(origin).hostname)
+      : loopbackHostnames;
   const app = createMcpExpressApp({
     host,
-    ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
+    ...(hostnames.length > 0 ? { allowedHosts: hostnames } : {}),
     ...(allowedOriginHostnames.length > 0 ? { allowedOrigins: allowedOriginHostnames } : {}),
     jsonLimit: "4mb",
   });
@@ -155,6 +169,26 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // `createMcpExpressApp` already parsed the JSON body; hand it over rather than
   // re-reading a consumed stream.
   app.all("/mcp", (req, res) => void node(req, res, req.body));
+
+  // Last in the chain. Without it Express answers a thrown error — most often a
+  // malformed JSON body rejected by the SDK's parser — with its HTML error page,
+  // stack trace included. A JSON-RPC client gets a JSON-RPC error instead.
+  const onError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    const e = error as { type?: unknown; status?: unknown; message?: unknown };
+    const parseError = e.type === "entity.parse.failed";
+    const status =
+      typeof e.status === "number" && e.status >= 400 && e.status < 600 ? e.status : 500;
+    logger.warn("http request failed", { status, error: String(e.message) });
+    res.status(status).json({
+      jsonrpc: "2.0",
+      error: parseError
+        ? { code: -32700, message: "Parse error: the request body is not valid JSON." }
+        : { code: -32603, message: "Internal error." },
+      id: null,
+    });
+  };
+  app.use(onError);
 
   return { app, close: () => handler.close() };
 }

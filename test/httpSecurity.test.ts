@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertBindIsSafe, bearerMatches, isLoopbackBind } from "../src/httpSecurity.ts";
+import {
+  allowedHostname,
+  assertBindIsSafe,
+  bearerMatches,
+  isLoopbackBind,
+} from "../src/httpSecurity.ts";
 
 test("isLoopbackBind recognises loopback addresses", () => {
   for (const addr of ["127.0.0.1", "127.1.2.3", "::1", "localhost", "LOCALHOST", " 127.0.0.1 "]) {
@@ -34,4 +39,17 @@ test("bearerMatches accepts the exact token and rejects everything else", () => 
   assert.equal(bearerMatches("bearer s3cret", "s3cret"), false); // wrong-case scheme
   assert.equal(bearerMatches(undefined, "s3cret"), false);
   assert.equal(bearerMatches("", "s3cret"), false);
+});
+
+test("allowedHostname reduces an allow-list entry to the hostname the SDK compares", () => {
+  // The SDK matches the Host header's HOSTNAME, so a `host:port` entry never
+  // matched anything and 403'd every request.
+  assert.equal(allowedHostname("mcp.example.com:3010"), "mcp.example.com");
+  assert.equal(allowedHostname("mcp.example.com"), "mcp.example.com");
+  assert.equal(allowedHostname(" MCP.Example.com "), "mcp.example.com");
+  assert.equal(allowedHostname("127.0.0.1:3010"), "127.0.0.1");
+  // IPv6 stays bracketed, the form the SDK derives from `Host: [::1]:3010`.
+  assert.equal(allowedHostname("[::1]:3010"), "[::1]");
+  assert.equal(allowedHostname("[::1]"), "[::1]");
+  assert.equal(allowedHostname("::1"), "[::1]");
 });

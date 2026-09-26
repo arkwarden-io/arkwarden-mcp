@@ -42,15 +42,29 @@ const outputShape = {
     .boolean()
     .nullable()
     .describe(
-      "true only when the key's fingerprint matches a pinned/published infraweaver fingerprint; null when none was supplied.",
+      "true only when the key's fingerprint matches a built-in published infraweaver pin or one set in INFRAWEAVER_EVIDENCE_FINGERPRINTS; false when it matches no pin, or ONLY the caller's expectedFingerprint (see pinSource); null when no pin exists at all.",
+    ),
+  pinSource: z
+    .enum(["builtin", "env", "caller"])
+    .nullable()
+    .describe(
+      "Which pin matched the key: the built-in infraweaver pins, the operator's INFRAWEAVER_EVIDENCE_FINGERPRINTS, or only the per-call expectedFingerprint (\"caller\" — a key match, not infraweaver provenance). Null when nothing matched.",
     ),
   contentHash: z.string().nullable(),
   recomputedHash: z.string(),
   signature: z
     .object({
       algorithm: z.string(),
-      keyId: z.string(),
-      signedAt: z.string(),
+      keyId: z
+        .string()
+        .describe(
+          "key_id as the bundle states it — UNSIGNED metadata: only content_hash is signed, so it is not authenticated. Never use it for a trust decision; compare fingerprintSha256 to a pin instead.",
+        ),
+      signedAt: z
+        .string()
+        .describe(
+          "signed_at as the bundle states it — UNSIGNED metadata: it can be rewritten without breaking the signature, so it is not an authenticated signing time.",
+        ),
       fingerprintSha256: z.string(),
       fingerprintMatches: z.boolean(),
     })
@@ -68,7 +82,7 @@ const inputShape = {
     .string()
     .optional()
     .describe(
-      "infraweaver's PUBLISHED SPKI sha256 fingerprint to confirm authenticity against. EXTENDS the server's built-in published pins and the INFRAWEAVER_EVIDENCE_FINGERPRINTS env allow-list. Without any pin, provenance stays UNCONFIRMED.",
+      "An SPKI sha256 fingerprint to check the signing key against. EXTENDS the server's built-in published pins and the INFRAWEAVER_EVIDENCE_FINGERPRINTS env allow-list, but a match on this argument ALONE is reported as matching the fingerprint you supplied (pinSource \"caller\"), not as infraweaver provenance — provenanceConfirmed stays false.",
     ),
 } as const;
 
@@ -86,14 +100,41 @@ function detachedSignatureNote(bundle: Record<string, unknown>): string {
   const s = sig as Record<string, unknown>;
   if (typeof s.detached_signature !== "string") return "";
   if (typeof s.signature === "string") return "";
+  // Every field read here is part of the UNVERIFIED bundle, so a forger picks
+  // both the trigger and the file name. Hedge the claim, and quote the name
+  // bounded and inert: no backtick to break out of the code span, no newline.
+  const raw = s.detached_signature;
+  const fileName = (raw.length > 80 ? `${raw.slice(0, 80)}…` : raw)
+    .replace(/`/g, "'")
+    .replace(/[\u0000-\u001f\u007f]/g, " ");
   return (
-    " WRONG VERIFIER, NOT TAMPERING: this bundle carries `signature.detached_signature`, so it was" +
-    " produced by the infraweaver ENGINE (the GitHub Action / CLI). Its Ed25519 signature is DETACHED —" +
-    " it covers the artefact FILE's exact bytes and lives in the sibling" +
-    ` \`${s.detached_signature}\` file. This tool verifies CLOUD bundles, whose signature is embedded` +
-    " and covers the `content_hash` string, so it cannot check an engine bundle at all. Verify that one" +
-    " with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` instead."
+    " POSSIBLY THE WRONG VERIFIER: this bundle carries `signature.detached_signature`, so it may be an" +
+    " infraweaver ENGINE bundle (the GitHub Action / CLI), whose Ed25519 signature is DETACHED —" +
+    " it covers the artefact FILE's exact bytes and lives in a sibling file (this bundle names" +
+    ` \`${fileName}\`). This tool verifies CLOUD bundles, whose signature is embedded` +
+    " and covers the `content_hash` string, so it cannot check an engine bundle at all. If this is one," +
+    " verify it with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` instead; the field" +
+    " itself is unverified and proves nothing about who produced the bundle."
   );
+}
+
+type PinSource = "builtin" | "env" | "caller";
+
+/** Which pin source vouches for the bundle's key: the first whose pins ALONE
+ *  confirm it, so a key pinned both built-in and by the caller counts as built-in. */
+function pinSourceOf(
+  bundle: Record<string, unknown>,
+  sources: Array<[PinSource, string[]]>,
+): PinSource | null {
+  for (const [source, pins] of sources) {
+    if (
+      pins.length > 0 &&
+      verifyEvidenceBundle(bundle, { pinnedFingerprints: pins })
+        .provenanceConfirmed === true
+    )
+      return source;
+  }
+  return null;
 }
 
 /** Pinned fingerprints from the environment (comma/space separated), if any. */
@@ -112,9 +153,11 @@ export function registerVerifyEvidence(server: McpServer): void {
       description:
         "Verify a infraweaver CLOUD evidence bundle offline: recompute its content hash and check the embedded " +
         "Ed25519 signature — no network, no token. IMPORTANT: a valid signature only proves the bundle " +
-        "was signed by whatever key it embeds. To prove it is genuinely infraweaver's, pass infraweaver's " +
-        "published fingerprint as expectedFingerprint (or set INFRAWEAVER_EVIDENCE_FINGERPRINTS); only then " +
-        "is provenanceConfirmed true. Treat `verified` as integrity, `provenanceConfirmed` as authenticity. " +
+        "was signed by whatever key it embeds. provenanceConfirmed is true only when the key matches a " +
+        "built-in infraweaver pin or one the operator set in INFRAWEAVER_EVIDENCE_FINGERPRINTS. " +
+        "expectedFingerprint checks the key against a fingerprint YOU supply; a match on it alone is " +
+        "reported as such (pinSource \"caller\"), never as infraweaver provenance. " +
+        "Treat `verified` as integrity, `provenanceConfirmed` as authenticity. " +
         "SCOPE: this handles bundles from infraweaver_evidence_export / the Cloud, whose signature is EMBEDDED " +
         "and covers the content_hash string. A bundle from the infraweaver ENGINE (the GitHub Action / CLI) is " +
         "signed under a different scheme — a DETACHED .sig over the file's exact bytes — and cannot be verified " +
@@ -144,12 +187,24 @@ export function registerVerifyEvidence(server: McpServer): void {
         // Built-in published pins first, then the env allow-list, then the per-call
         // argument — all three EXTEND the pin set (none replaces the others), so a
         // zero-config caller still benefits from the baked-in infraweaver fingerprints.
-        const pinnedFingerprints = [
-          ...DEFAULT_EVIDENCE_FINGERPRINTS,
-          ...envFingerprints(),
-          ...(expectedFingerprint ? [expectedFingerprint] : []),
+        const sources: Array<[PinSource, string[]]> = [
+          ["builtin", [...DEFAULT_EVIDENCE_FINGERPRINTS]],
+          ["env", envFingerprints()],
+          ["caller", expectedFingerprint ? [expectedFingerprint] : []],
         ];
+        const pinnedFingerprints = sources.flatMap(([, pins]) => pins);
         const result = verifyEvidenceBundle(parsed, { pinnedFingerprints });
+
+        // Only a built-in or operator-configured pin is infraweaver provenance.
+        // `expectedFingerprint` arrives in the same call as the bundle — whoever
+        // (or whatever prompt) chose the bundle can choose it too — so a match on
+        // it alone proves "signed by the key you named", not "signed by
+        // infraweaver", and must not read as AUTHENTIC.
+        const pinSource =
+          result.provenanceConfirmed === true
+            ? pinSourceOf(parsed, sources)
+            : null;
+        const callerOnly = pinSource === "caller";
 
         const verdict = !result.hashMatches
           ? "FAILED — the bundle did not verify (hash mismatch)."
@@ -157,16 +212,24 @@ export function registerVerifyEvidence(server: McpServer): void {
             ? "FAILED — signature invalid."
             : result.signatureValid === null
               ? "INTACT (UNSIGNED) — hash matches, but there is no signature (no non-repudiation)."
-              : result.provenanceConfirmed === true
-                ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned infraweaver key."
-                : result.provenanceConfirmed === false
-                  ? "UNTRUSTED — signature is valid but the key is NOT a pinned infraweaver key."
-                  : "SIGNED, PROVENANCE UNCONFIRMED — hash intact and signature valid against its own embedded key; authenticity NOT proven (no pinned fingerprint).";
+              : callerOnly
+                ? "MATCHES THE SUPPLIED FINGERPRINT — hash intact, signature valid, and the key matches the expectedFingerprint the caller supplied. That is NOT a published infraweaver pin: whether it is infraweaver's key depends entirely on where that fingerprint came from, so provenanceConfirmed stays false."
+                : result.provenanceConfirmed === true
+                  ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned infraweaver key."
+                  : result.provenanceConfirmed === false
+                    ? "UNTRUSTED — signature is valid but the key is NOT a pinned infraweaver key."
+                    : "SIGNED, PROVENANCE UNCONFIRMED — hash intact and signature valid against its own embedded key; authenticity NOT proven (no pinned fingerprint).";
         const detail =
           result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
+        // The values are deliberately not quoted: they are forger-controlled.
+        const metadataNote = result.signature
+          ? " Note: the bundle's key_id and signed_at are unsigned metadata (only content_hash is covered by the signature) — neither is authenticated."
+          : "";
 
-        return ok(`${verdict}${detail}${detachedSignatureNote(parsed)}`, {
+        return ok(`${verdict}${detail}${metadataNote}${detachedSignatureNote(parsed)}`, {
           ...result,
+          ...(callerOnly ? { provenanceConfirmed: false } : {}),
+          pinSource,
         });
       },
     ),

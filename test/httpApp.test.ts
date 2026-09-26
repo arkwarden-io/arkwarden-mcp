@@ -322,3 +322,108 @@ describe("CORS", () => {
     assert.equal(res.status, 204);
   });
 });
+
+/** A raw POST to /mcp through node:http, which — unlike `fetch` — lets the
+ *  caller forge Host and Origin. */
+async function rawPost(
+  port: number,
+  headers: Record<string, string>,
+  body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+): Promise<{ status: number; contentType: string; text: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        method: "POST",
+        path: "/mcp",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...headers,
+        },
+      },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            contentType: String(res.headers["content-type"] ?? ""),
+            text,
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+describe("DNS-rebinding protection on any loopback bind", () => {
+  // The SDK only applies its localhost validation to a bind of exactly
+  // 127.0.0.1, localhost or ::1. Every other address in 127.0.0.0/8 is just as
+  // loopback — and used to get no Host/Origin validation at all.
+  it("refuses a forged Host when bound to 127.0.0.2", async () => {
+    const { port } = await start({ host: "127.0.0.2" });
+    const res = await rawPost(port, { host: "evil.example" });
+    assert.equal(res.status, 403);
+  });
+
+  it("refuses a forged Origin when bound to 127.0.0.2", async () => {
+    const { port } = await start({ host: "127.0.0.2" });
+    const res = await rawPost(port, { host: `127.0.0.2:${port}`, origin: "https://evil.example" });
+    assert.equal(res.status, 403);
+  });
+
+  it("still serves the address it is bound to", async () => {
+    const { port } = await start({ host: "127.0.0.2" });
+    for (const host of [`127.0.0.2:${port}`, `localhost:${port}`]) {
+      const res = await rawPost(port, { host });
+      assert.notEqual(res.status, 403, host);
+    }
+  });
+});
+
+describe("INFRAWEAVER_MCP_ALLOWED_HOSTS entries", () => {
+  // The SDK compares hostnames only; a `host:port` entry used to 403 everything.
+  it("accept a host:port entry, matching on the hostname", async () => {
+    const { port } = await start({
+      host: "0.0.0.0",
+      authToken: "secret-token",
+      allowedHosts: ["mcp.example.com:3010", "[::1]:3010"],
+    });
+    const authorization = "Bearer secret-token";
+    for (const host of ["mcp.example.com:3010", "mcp.example.com", "[::1]:3010"]) {
+      const res = await rawPost(port, { host, authorization });
+      assert.notEqual(res.status, 403, host);
+    }
+    assert.equal((await rawPost(port, { host: "evil.example", authorization })).status, 403);
+  });
+});
+
+describe("errors are JSON-RPC, never Express's HTML page", () => {
+  it("answers a malformed JSON body with a -32700 parse error and no stack", async () => {
+    const { port } = await start();
+    const res = await rawPost(port, { host: `127.0.0.1:${port}` }, '{"jsonrpc": "2.0", "id": 1,');
+    assert.equal(res.status, 400);
+    assert.match(res.contentType, /^application\/json/);
+    const body = JSON.parse(res.text) as { jsonrpc: string; error: { code: number }; id: unknown };
+    assert.equal(body.jsonrpc, "2.0");
+    assert.equal(body.error.code, -32700);
+    assert.equal(body.id, null);
+    assert.equal(/\bat .*\(.*:\d+:\d+\)/.test(res.text), false, "no stack frame leaks");
+    assert.equal(res.text.includes("node_modules"), false);
+  });
+
+  it("answers an oversized body with a JSON-RPC error, keeping the 413", async () => {
+    const { port } = await start();
+    const res = await rawPost(port, { host: `127.0.0.1:${port}` }, JSON.stringify({ pad: "x".repeat(5 * 1024 * 1024) }));
+    assert.equal(res.status, 413);
+    assert.match(res.contentType, /^application\/json/);
+    assert.equal((JSON.parse(res.text) as { error: { code: number } }).error.code, -32603);
+  });
+});

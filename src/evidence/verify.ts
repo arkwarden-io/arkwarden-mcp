@@ -47,7 +47,13 @@ export interface VerificationResult {
   recomputedHash: string;
   signature: {
     algorithm: string;
+    /** `signature.key_id` as the bundle states it. UNSIGNED metadata: only
+     *  `content_hash` is covered by the signature, so this identifies a key but
+     *  authenticates nothing — never base a trust decision on it. */
     keyId: string;
+    /** `signature.signed_at` as the bundle states it. UNSIGNED metadata, like
+     *  `keyId`: anyone holding the bundle can rewrite it without breaking the
+     *  signature. */
     signedAt: string;
     /** sha256 of the SPKI DER of the embedded key — the handle to compare against
      *  infraweaver's published fingerprint. */
@@ -57,6 +63,15 @@ export interface VerificationResult {
   } | null;
   /** human-readable notes on anything that failed or was skipped. */
   issues: string[];
+}
+
+/** The embedded key parsed, but is not the Ed25519 key the bundle claims. */
+class NotEd25519Error extends Error {
+  constructor(keyType: string) {
+    super(
+      `Embedded public_key is a ${keyType} key, but the bundle claims ed25519 — the signature was not checked.`,
+    );
+  }
 }
 
 /** Normalize a fingerprint for comparison: lowercase hex, colons/whitespace stripped. */
@@ -138,6 +153,11 @@ export function verifyEvidenceBundle(
     } else {
       try {
         const publicKey = createPublicKey(publicKeyPem);
+        // `edVerify(null, …)` takes its scheme from the KEY, not the bundle's
+        // label: an RSA or ECDSA key would be checked under its own algorithm
+        // while the bundle still claims ed25519. Refuse anything but Ed25519.
+        if (publicKey.asymmetricKeyType !== "ed25519")
+          throw new NotEd25519Error(publicKey.asymmetricKeyType ?? "unknown");
         const spkiDer = publicKey.export({ type: "spki", format: "der" });
         const derivedFingerprint = createHash("sha256")
           .update(spkiDer)
@@ -164,7 +184,7 @@ export function verifyEvidenceBundle(
         if (pins.size === 0) {
           provenanceConfirmed = null;
           issues.push(
-            "Signature is valid against its OWN embedded key, but provenance is UNCONFIRMED — no pinned fingerprint supplied. Compare fingerprint_sha256 to infraweaver's published key, or pass expectedFingerprint / set INFRAWEAVER_EVIDENCE_FINGERPRINTS.",
+            "Signature is valid against its OWN embedded key, but provenance is UNCONFIRMED — no pinned fingerprint supplied. Compare fingerprint_sha256 to infraweaver's published key (served at /.well-known/infraweaver-evidence-keys.json on the infraweaver Cloud origin), or pass expectedFingerprint / set INFRAWEAVER_EVIDENCE_FINGERPRINTS.",
           );
         } else if (pins.has(normalizeFingerprint(derivedFingerprint))) {
           provenanceConfirmed = true;
@@ -185,9 +205,11 @@ export function verifyEvidenceBundle(
       } catch (error) {
         signatureValid = false;
         issues.push(
-          `Could not parse the embedded public key: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          error instanceof NotEd25519Error
+            ? error.message
+            : `Could not parse the embedded public key: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
         );
       }
     }

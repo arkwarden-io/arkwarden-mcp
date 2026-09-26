@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Bundle } from "sigstore";
 import {
   certificateSanUri,
   inTotoStatementOf,
   leafCertificatePem,
+  sanBelongsToOwner,
   sanBelongsToRepo,
   verifyKeylessBundle,
 } from "../src/evidence/keylessVerify.ts";
@@ -156,4 +157,56 @@ test("a bundle with no certificate material at all is refused without an error",
     !result.issues.some((i) => i.includes("could not be parsed")),
     "an absent certificate must not be reported as a malformed one",
   );
+});
+
+test("sanBelongsToOwner matches any repo of the owner and rejects look-alikes", () => {
+  assert.equal(sanBelongsToOwner(WORKFLOW_URI, "acme"), true);
+  assert.equal(sanBelongsToOwner(WORKFLOW_URI, "ACME"), true); // case-insensitive
+  assert.equal(sanBelongsToOwner(WORKFLOW_URI, "acm"), false); // boundary
+  assert.equal(sanBelongsToOwner(WORKFLOW_URI, "evil"), false);
+});
+
+/* -------------------------------------------------------------------------- *
+ * An owner on its own is an assertion. It used to be judged only together with
+ * a repo, so `owner: "acme"` alone let ANY GitHub workflow pass. These reach the
+ * live Sigstore verify like the malformed-cert cases above, and likewise assert
+ * nothing that depends on it: the fixture cert is real but not Fulcio-issued, so
+ * `verified` is false either way, and `repoMatches` is judged before sigstore.
+ * -------------------------------------------------------------------------- */
+
+const fixtureBundle = {
+  verificationMaterial: { certificate: { rawBytes: fixture.derB64 } },
+  dsseEnvelope: { payload: "", payloadType: "application/vnd.in-toto+json", signatures: [] },
+} as unknown as Bundle;
+
+test("an owner-only assertion is judged: the right owner matches", async () => {
+  const result = await verifyKeylessBundle(fixtureBundle, { owner: "acme" });
+  assert.equal(result.identityUri, WORKFLOW_URI);
+  assert.equal(result.repoMatches, true);
+});
+
+test("an owner-only assertion is judged: the wrong owner fails it", async () => {
+  const result = await verifyKeylessBundle(fixtureBundle, { owner: "evil" });
+  assert.equal(result.repoMatches, false);
+  assert.equal(result.verified, false);
+  assert.ok(
+    result.issues.some((i) => i.includes("is NOT under github.com/evil.")),
+    JSON.stringify(result.issues),
+  );
+});
+
+test("sigstore is never imported statically — only the keyless verify loads it", () => {
+  // sigstore's dependency graph needs a newer Node than this package's floor;
+  // a static import anywhere on the server's import graph crashed EVERY tool on
+  // load on the floor Node. `import type` is erased, so it stays allowed.
+  const staticValueImport = /^\s*import\s+(?!type\b)[^;]*from\s+["']sigstore["']/m;
+  const srcDir = new URL("../src/", import.meta.url);
+  const files = readdirSync(srcDir, { recursive: true }).filter(
+    (f): f is string => typeof f === "string" && f.endsWith(".ts"),
+  );
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const text = readFileSync(new URL(file.replaceAll("\\", "/"), srcDir), "utf8");
+    assert.doesNotMatch(text, staticValueImport, `${file} imports sigstore statically`);
+  }
 });
