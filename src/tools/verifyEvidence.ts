@@ -106,6 +106,7 @@ function detachedSignatureNote(bundle: Record<string, unknown>): string {
   const raw = s.detached_signature;
   const fileName = (raw.length > 80 ? `${raw.slice(0, 80)}…` : raw)
     .replace(/`/g, "'")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point — they are what gets neutralised
     .replace(/[\u0000-\u001f\u007f]/g, " ");
   return (
     " POSSIBLY THE WRONG VERIFIER: this bundle carries `signature.detached_signature`, so it may be an" +

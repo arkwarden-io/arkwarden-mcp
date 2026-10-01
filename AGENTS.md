@@ -73,8 +73,9 @@ refusal), and the bearer gate, CORS response headers and in-flight cap are ours 
 middleware. `test/httpApp.test.ts` drives it on a real loopback socket with the v2 `Client` —
 bearer gate, forged Host, in-flight cap, CORS, a `tools/list` naming every tool, and the
 explicit refusal of a 2025-era `initialize`. Keep the app free of `process.env` so that test
-stays possible. `npm run test:coverage` is the suite with coverage floors; it counts only files
-a test loads.
+stays possible. `npm run test:coverage` is the suite with coverage floors. It runs under c8
+`--all`, so a file no test loads counts as 0% rather than vanishing from the total — that is
+why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 
 - A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
   `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a

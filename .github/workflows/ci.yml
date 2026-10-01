@@ -49,6 +49,15 @@ jobs:
       - name: Dead code
         run: npm run knip
 
+      # Lint only — no formatter is enforced in this tree.
+      - name: Lint
+        run: npm run lint
+
+      # Every package in the shipped shrinkwrap must come from the public registry
+      # over https, with an integrity hash and a URL that matches its name.
+      - name: Lockfile
+        run: npm run lint:lockfile
+
       - name: Build
         run: npm run build
 
