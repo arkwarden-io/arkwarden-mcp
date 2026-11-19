@@ -5,6 +5,7 @@ import {
   assertBindIsSafe,
   bearerMatches,
   isLoopbackBind,
+  MIN_EXPOSED_TOKEN_LENGTH,
 } from "../src/httpSecurity.ts";
 
 test("isLoopbackBind recognises loopback addresses", () => {
@@ -23,8 +24,22 @@ test("assertBindIsSafe permits loopback without a token", () => {
   assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", null));
 });
 
-test("assertBindIsSafe permits a non-loopback bind WITH a token", () => {
-  assert.doesNotThrow(() => assertBindIsSafe("0.0.0.0", "s3cret"));
+test("assertBindIsSafe permits a non-loopback bind WITH a strong token", () => {
+  assert.doesNotThrow(() => assertBindIsSafe("0.0.0.0", "a".repeat(MIN_EXPOSED_TOKEN_LENGTH)));
+});
+
+test("assertBindIsSafe refuses a short token off loopback, and allows one on loopback", () => {
+  assert.throws(() => assertBindIsSafe("0.0.0.0", "s3cret"), /at least 32/);
+  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", "s3cret"));
+});
+
+test("isLoopbackBind is not fooled by a hostname that starts with 127.", () => {
+  for (const addr of ["127.evil.example", "127.0.0.1.evil.example", "127.0.0.256"]) {
+    assert.equal(isLoopbackBind(addr), false, addr);
+  }
+  for (const addr of ["[::1]", "::ffff:127.0.0.1"]) {
+    assert.equal(isLoopbackBind(addr), true, addr);
+  }
 });
 
 test("assertBindIsSafe refuses a non-loopback bind without a token", () => {
@@ -36,7 +51,10 @@ test("bearerMatches accepts the exact token and rejects everything else", () => 
   assert.equal(bearerMatches("Bearer wrong", "s3cret"), false);
   assert.equal(bearerMatches("Bearer s3cre", "s3cret"), false); // length mismatch
   assert.equal(bearerMatches("s3cret", "s3cret"), false); // missing scheme
-  assert.equal(bearerMatches("bearer s3cret", "s3cret"), false); // wrong-case scheme
+  assert.equal(bearerMatches("bearer s3cret", "s3cret"), true); // the scheme is case-insensitive
+  assert.equal(bearerMatches("BEARER s3cret", "s3cret"), true);
+  assert.equal(bearerMatches("bearer S3CRET", "s3cret"), false); // the token is not
+  assert.equal(bearerMatches("Bearer ", "s3cret"), false);
   assert.equal(bearerMatches(undefined, "s3cret"), false);
   assert.equal(bearerMatches("", "s3cret"), false);
 });

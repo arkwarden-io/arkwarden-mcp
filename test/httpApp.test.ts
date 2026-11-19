@@ -99,22 +99,23 @@ const ALL_TOOLS = [
 ];
 
 describe("healthz", () => {
-  it("is open, reports the service, and says whether an org token is configured", async () => {
+  it("is open and reports only that the service is up", async () => {
     const { url } = await start({ authToken: "secret-token" });
     const res = await fetch(`${url}/healthz`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), {
-      status: "ok",
-      service: "infraweaver-mcp",
-      authenticated: false,
-    });
+    assert.deepEqual(await res.json(), { status: "ok", service: "infraweaver-mcp" });
   });
 
-  it("reflects a configured org token without revealing it", async () => {
+  it("does not tell an unauthenticated caller whether an org token is configured", async () => {
     const { url } = await start({ config: { ...config, apiToken: "iwvr_real" } });
     const body = (await (await fetch(`${url}/healthz`)).json()) as Record<string, unknown>;
-    assert.equal(body.authenticated, true);
-    assert.equal(JSON.stringify(body).includes("iwvr_real"), false);
+    assert.deepEqual(body, { status: "ok", service: "infraweaver-mcp" });
+  });
+
+  it("stays reachable on the loopback names when ALLOWED_HOSTS names only the public host", async () => {
+    // The Dockerfile's healthcheck dials 127.0.0.1; an explicit list used to 403 it.
+    const { url } = await start({ allowedHosts: ["mcp.example.com"] });
+    assert.equal((await fetch(`${url}/healthz`)).status, 200);
   });
 });
 
@@ -425,5 +426,79 @@ describe("errors are JSON-RPC, never Express's HTML page", () => {
     assert.equal(res.status, 413);
     assert.match(res.contentType, /^application\/json/);
     assert.equal((JSON.parse(res.text) as { error: { code: number } }).error.code, -32603);
+  });
+});
+
+describe("nothing is read before the bearer check", () => {
+  /** Send headers and part of a body, then stall: the shape of the flood. */
+  function stalledPost(
+    port: number,
+    headers: Record<string, string>,
+    declared: number,
+  ): Promise<{ status: number; sentBeforeAnswer: number }> {
+    return new Promise((resolve, reject) => {
+      let sent = 0;
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/mcp",
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": String(declared), ...headers },
+        },
+        (res) => {
+          res.resume();
+          resolve({ status: res.statusCode ?? 0, sentBeforeAnswer: sent });
+          req.destroy();
+        },
+      );
+      req.on("error", () => {});
+      const chunk = Buffer.alloc(64 * 1024, 0x20);
+      req.write(chunk, () => {
+        sent += chunk.length;
+      });
+      setTimeout(() => reject(new Error("no answer while the body stalled")), 3000).unref();
+    });
+  }
+
+  it("answers 401 to a stalled, unauthenticated body without waiting for it", async () => {
+    const { port } = await start({ authToken: "secret-token" });
+    const result = await stalledPost(port, {}, 3_900_000);
+    assert.equal(result.status, 401);
+  });
+
+  it("answers a malformed unauthenticated body with 401, not a parse error", async () => {
+    const { url } = await start({ authToken: "secret-token" });
+    const res = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it("counts a request against the in-flight cap before its body is read", async () => {
+    const { port } = await start({ maxInflight: 1 });
+    // Two stalled bodies: the first holds the only slot, the second is refused at once.
+    const first = new Promise<void>((resolve) => {
+      const req = httpRequest(
+        { host: "127.0.0.1", port, path: "/mcp", method: "POST", headers: { "content-type": "application/json", "content-length": "1000000" } },
+        (res) => res.resume(),
+      );
+      req.on("error", () => {});
+      req.write(" ", () => resolve());
+      after(() => void req.destroy());
+    });
+    await first;
+    await new Promise((r) => setTimeout(r, 50));
+    const second = await stalledPost(port, {}, 1_000_000);
+    assert.equal(second.status, 503);
+  });
+});
+
+describe("the API contract of the outer app", () => {
+  it("does not advertise Express", async () => {
+    const { url } = await start();
+    assert.equal((await fetch(`${url}/healthz`)).headers.get("x-powered-by"), null);
   });
 });

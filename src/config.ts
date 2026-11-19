@@ -8,6 +8,9 @@
  * in an IDE even before a token is pasted in.
  */
 
+import { isLoopbackBind } from "./httpSecurity.js";
+import { logger } from "./logger.js";
+
 // infraweaver Cloud is served from the main domain; the API lives under /api.
 // This matches the engine's own DEFAULT_API_URL (infraweaver-action/src/brand.ts).
 export const DEFAULT_API_URL = "https://infraweaver.io";
@@ -22,17 +25,42 @@ export interface Config {
   timeoutMs: number;
 }
 
+/** The URL with any credentials removed, for an error message. */
+function redactUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    u.username = "";
+    u.password = "";
+    return u.toString();
+  } catch {
+    return raw.replace(/\/\/[^/@]*@/, "//");
+  }
+}
+
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+/**
+ * A positive integer from the environment, written as digits only. `parseInt`
+ * would read "30s" as 30 and "1e4" as 1, so a value meant as seconds or as 10000
+ * became a 30 ms timeout; anything but plain digits is refused with a warning and
+ * the default is used instead.
+ */
 export function parsePositiveInt(
   raw: string | undefined,
   fallback: number,
+  name?: string,
 ): number {
   if (!raw) return fallback;
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  const text = raw.trim();
+  const n = /^\d{1,15}$/.test(text) ? Number(text) : 0;
+  if (Number.isSafeInteger(n) && n > 0) return n;
+  logger.warn(`${name ?? "a numeric setting"} must be a positive whole number; using the default`, {
+    value: text.slice(0, 40),
+    default: fallback,
+  });
+  return fallback;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -43,14 +71,29 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   // Validate eagerly so a typo'd URL fails at boot with a precise message rather
   // than as an opaque fetch error on the first tool call.
+  let parsed: URL;
   try {
-    const parsed = new URL(apiUrl);
+    parsed = new URL(apiUrl);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new Error("must be http(s)");
     }
   } catch {
     throw new Error(
-      `Invalid INFRAWEAVER_API_URL: "${apiUrl}". Expected an absolute http(s) URL, e.g. ${DEFAULT_API_URL}.`,
+      `Invalid INFRAWEAVER_API_URL: "${redactUrl(apiUrl)}". Expected an absolute http(s) URL, e.g. ${DEFAULT_API_URL}.`,
+    );
+  }
+  // The request path is appended to this string, so a query or fragment would swallow
+  // it, and credentials would be echoed in error text returned to the agent.
+  if (parsed.search || parsed.hash || parsed.username || parsed.password) {
+    throw new Error(
+      "Invalid INFRAWEAVER_API_URL: it must be a bare origin (and optional path), with no query, fragment or credentials.",
+    );
+  }
+  // The org token is sent as a bearer on every call. Plain http is for a Cloud on
+  // this machine only.
+  if (parsed.protocol !== "https:" && !isLoopbackBind(parsed.hostname)) {
+    throw new Error(
+      `Invalid INFRAWEAVER_API_URL: "${apiUrl}" is plain http to a non-loopback host, which would send the org token unencrypted. Use https.`,
     );
   }
 
@@ -62,6 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     timeoutMs: parsePositiveInt(
       env.INFRAWEAVER_API_TIMEOUT_MS,
       DEFAULT_TIMEOUT_MS,
+      "INFRAWEAVER_API_TIMEOUT_MS",
     ),
   };
 }

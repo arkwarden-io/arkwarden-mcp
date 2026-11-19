@@ -32,14 +32,14 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `INFRAWEAVER_API_URL` | `https://infraweaver.io` | Your Cloud base URL, no trailing slash (API served under `/api`). |
+| `INFRAWEAVER_API_URL` | `https://infraweaver.io` | Your Cloud base URL, no trailing slash (API served under `/api`). https, or http for a loopback host only; no query, fragment or credentials. |
 | `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token. Optional at boot; required per-call for authenticated tools. |
-| `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). |
+| `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
 | `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
 | `INFRAWEAVER_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
 | `PORT` | `3010` | HTTP transport only. |
-| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required** (the server refuses to boot without it). |
-| `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. `/healthz` stays open. |
+| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required**, and at least 32 characters (the server refuses to boot without it). |
+| `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. The check runs before the request body is read, so an unauthenticated caller costs no memory. `/healthz` stays open and reports only that the process is up. |
 | `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
 | `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients), as full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |

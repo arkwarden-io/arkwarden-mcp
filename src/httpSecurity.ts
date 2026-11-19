@@ -9,6 +9,10 @@
  */
 
 import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+
+/** A bearer token shorter than this is guessable; required whenever /mcp is exposed. */
+export const MIN_EXPOSED_TOKEN_LENGTH = 32;
 
 /**
  * Is `addr` a loopback bind — i.e. the server is reachable only from the same
@@ -16,10 +20,14 @@ import { timingSafeEqual } from "node:crypto";
  * shared org token to the network.
  */
 export function isLoopbackBind(addr: string): boolean {
-  const a = addr.trim().toLowerCase();
-  // 127.0.0.0/8 is entirely loopback; ::1 is its IPv6 counterpart; "localhost"
-  // resolves to one of them. 0.0.0.0 / :: (all interfaces) are NOT loopback.
-  return a === "localhost" || a === "::1" || a.startsWith("127.");
+  const a = addr.trim().toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  if (a === "localhost" || a === "::1") return true;
+  // 127.0.0.0/8 is entirely loopback, but only as a real IPv4 literal: a HOSTNAME
+  // that merely begins "127." ("127.evil.example") resolves wherever its owner says.
+  if (isIP(a) === 4) return a.startsWith("127.");
+  // An IPv4-mapped IPv6 loopback ("::ffff:127.0.0.1").
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+  return mapped?.[1] !== undefined && isIP(mapped[1]) === 4 && mapped[1].startsWith("127.");
 }
 
 /**
@@ -51,7 +59,15 @@ export function assertBindIsSafe(
   bindAddress: string,
   authToken: string | null,
 ): void {
-  if (!isLoopbackBind(bindAddress) && !authToken) {
+  if (isLoopbackBind(bindAddress)) return;
+  if (authToken && authToken.length < MIN_EXPOSED_TOKEN_LENGTH) {
+    throw new Error(
+      `Refusing to start: INFRAWEAVER_MCP_AUTH_TOKEN is ${authToken.length} characters; ` +
+        `a token that exposes /mcp off loopback must be at least ${MIN_EXPOSED_TOKEN_LENGTH} ` +
+        "(for example `openssl rand -hex 32`).",
+    );
+  }
+  if (!authToken) {
     throw new Error(
       `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
         "INFRAWEAVER_MCP_AUTH_TOKEN is unset. /mcp would be an open proxy to infraweaver Cloud " +
@@ -71,9 +87,10 @@ export function bearerMatches(
   expected: string,
 ): boolean {
   if (!authorization) return false;
-  const prefix = "Bearer ";
-  if (!authorization.startsWith(prefix)) return false;
-  const presented = Buffer.from(authorization.slice(prefix.length));
+  // The scheme name is case-insensitive (RFC 7235); the token is not.
+  const match = /^bearer +(\S.*)$/i.exec(authorization);
+  if (!match?.[1]) return false;
+  const presented = Buffer.from(match[1]);
   const secret = Buffer.from(expected);
   if (presented.length !== secret.length) return false;
   return timingSafeEqual(presented, secret);

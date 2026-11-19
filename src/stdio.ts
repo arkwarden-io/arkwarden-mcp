@@ -13,11 +13,12 @@
  */
 
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { bootOrExit } from "./boot.js";
 import { loadConfig } from "./config.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
-const config = loadConfig();
+const config = bootOrExit("invalid configuration", () => loadConfig());
 const handle = serveStdio(() => createServer({ config }), { legacy: "reject" });
 
 // Debug, not info: the client already knows the server is up, so on stderr in

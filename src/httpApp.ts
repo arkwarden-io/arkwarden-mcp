@@ -23,11 +23,15 @@
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler, localhostAllowedHostnames } from "@modelcontextprotocol/server";
-import type { ErrorRequestHandler, Express } from "express";
+import express, { type ErrorRequestHandler, type Express } from "express";
 import type { Config } from "./config.js";
 import { allowedHostname, bearerMatches, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
+
+/** What a request body may be. Tool calls are small; the largest input is an
+ *  evidence bundle handed to `infraweaver_verify_evidence`. */
+const JSON_LIMIT = "4mb";
 
 export interface HttpAppOptions {
   config: Config;
@@ -61,20 +65,31 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   const loopbackHostnames = isLoopbackBind(host)
     ? [...new Set([...localhostAllowedHostnames(), allowedHostname(host)])]
     : [];
+  // An explicit list ALSO keeps the loopback names: the container's own
+  // healthcheck dials 127.0.0.1, and a Host of "localhost" cannot be a rebound
+  // attacker's name, so keeping them costs nothing and keeps the container healthy.
   const hostnames =
-    allowedHosts.length > 0 ? allowedHosts.map(allowedHostname) : loopbackHostnames;
+    allowedHosts.length > 0
+      ? [...new Set([...allowedHosts.map(allowedHostname), ...localhostAllowedHostnames()])]
+      : loopbackHostnames;
   // The SDK validates Origin by HOSTNAME; the CORS echo below needs the full
   // origin. One env var, two spellings.
   const allowedOriginHostnames =
     allowedOrigins.length > 0
       ? allowedOrigins.map((origin) => new URL(origin).hostname)
       : loopbackHostnames;
-  const app = createMcpExpressApp({
+  // The SDK app owns Host/Origin validation and the JSON body parser. It is
+  // mounted LAST, behind `app` below, so CORS, the bearer gate and the in-flight
+  // cap all run before a single byte of a body is read or parsed.
+  const sdkApp = createMcpExpressApp({
     host,
     ...(hostnames.length > 0 ? { allowedHosts: hostnames } : {}),
     ...(allowedOriginHostnames.length > 0 ? { allowedOrigins: allowedOriginHostnames } : {}),
-    jsonLimit: "4mb",
+    jsonLimit: JSON_LIMIT,
   });
+  sdkApp.disable("x-powered-by");
+  const app = express();
+  app.disable("x-powered-by");
 
   // Opt-in CORS for browser clients. The SDK validates Origin; it does not emit
   // the response headers a browser needs, so those stay here.
@@ -110,6 +125,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // (the CORS middleware above already answered it for allowed origins).
       if (req.method === "OPTIONS") return next();
       if (!bearerMatches(req.headers.authorization, authToken)) {
+        // `Connection: close`: the unread body is not drained for a caller that
+        // has not authenticated.
+        res.set("Connection", "close");
         res.status(401).json({
           jsonrpc: "2.0",
           error: {
@@ -125,12 +143,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   }
 
   // Liveness probe (for a container platform's healthcheck).
-  app.get("/healthz", (_req, res) => {
-    res.json({
-      status: "ok",
-      service: "infraweaver-mcp",
-      authenticated: config.apiToken !== null,
-    });
+  // Says nothing about configuration: an unauthenticated caller learns only that
+  // the process is up.
+  sdkApp.get("/healthz", (_req, res) => {
+    res.json({ status: "ok", service: "infraweaver-mcp" });
   });
 
   // Cap simultaneous in-flight requests so a flood can't exhaust memory. With
@@ -139,6 +155,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   app.use("/mcp", (req, res, next) => {
     if (req.method === "OPTIONS") return next();
     if (inflight >= maxInflight) {
+      res.set("Connection", "close");
       res.status(503).json({
         jsonrpc: "2.0",
         error: { code: -32000, message: "Server at capacity; try again later." },
@@ -168,7 +185,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   });
   // `createMcpExpressApp` already parsed the JSON body; hand it over rather than
   // re-reading a consumed stream.
-  app.all("/mcp", (req, res) => void node(req, res, req.body));
+  sdkApp.all("/mcp", (req, res) => void node(req, res, req.body));
 
   // Last in the chain. Without it Express answers a thrown error — most often a
   // malformed JSON body rejected by the SDK's parser — with its HTML error page,
@@ -188,7 +205,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       id: null,
     });
   };
-  app.use(onError);
+  sdkApp.use(onError);
+
+  // Everything above this line ran before the parser; the SDK app comes last.
+  app.use(sdkApp);
 
   return { app, close: () => handler.close() };
 }
