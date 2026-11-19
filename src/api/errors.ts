@@ -3,6 +3,8 @@
  * Tool handlers catch this and turn it into an `isError` MCP result rather than
  * crashing the transport.
  */
+import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
+
 export class infraweaverApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
@@ -65,7 +67,9 @@ export function describeApiFailure(
         404,
         context.path?.includes("/crosswalk") && parsed.code === "unknown_framework"
           ? `Unknown compliance framework${target}. Call infraweaver_crosswalk without a framework id to list the frameworks this org's plan carries.`
-          : `Not found${target}. The repository may not be connected to this infraweaver org yet, or its first report hasn't landed.`,
+          : context.path?.includes("/remediations/")
+            ? `Remediation not found${target}. The id may be wrong, or belong to another repository: use the remediationId infraweaver_remediate returned for this repo.`
+            : `Not found${target}. The repository may not be connected to this infraweaver org yet, or its first report hasn't landed.`,
         parsed.code,
       );
     case 429:
@@ -116,12 +120,18 @@ function describeMissingScope(path: string | undefined): string {
 function parseErrorBody(body: unknown): { message?: string; code?: string } {
   if (body && typeof body === "object") {
     const record = body as Record<string, unknown>;
+    // Bounded and stripped: this text is returned to an agent as a tool result.
     const message =
-      typeof record.message === "string" ? record.message : undefined;
-    const code = typeof record.error === "string" ? record.error : undefined;
+      typeof record.message === "string"
+        ? cleanText(record.message, MAX_MESSAGE_CHARS)
+        : undefined;
+    const code =
+      typeof record.error === "string"
+        ? cleanText(record.error, MAX_IDENTIFIER_CHARS)
+        : undefined;
     return { ...(message ? { message } : {}), ...(code ? { code } : {}) };
   }
   if (typeof body === "string" && body.trim().length > 0)
-    return { message: body.trim() };
+    return { message: cleanText(body.trim(), MAX_MESSAGE_CHARS) };
   return {};
 }

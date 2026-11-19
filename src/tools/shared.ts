@@ -8,17 +8,33 @@ import { z } from "zod";
 import { infraweaverApiError } from "../api/errors.js";
 import { logger } from "../logger.js";
 
+/**
+ * owner, repo and remediation id go into the request PATH, so they are limited to
+ * the alphabets GitHub (and the Cloud) use. `encodeURIComponent` leaves `.` alone
+ * and `fetch` resolves `..`, so without this an agent steered by injected text could
+ * send the org token to `/api/repo/../../…`. A dot is allowed inside a repo name
+ * but `.` and `..` themselves are not names.
+ */
+const OWNER_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+const REPO_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+
 /** owner/repo appear on every repo-scoped tool; validate shape once. */
 export const repoInputShape = {
   owner: z
     .string()
-    .min(1)
+    .regex(OWNER_PATTERN, "an owner is letters, digits, hyphens and underscores only")
     .describe('The repository owner (GitHub user or org login), e.g. "acme".'),
   repo: z
     .string()
-    .min(1)
+    .regex(REPO_PATTERN, "a repo is letters, digits, dots, hyphens and underscores, and not . or ..")
     .describe('The repository name (without the owner), e.g. "platform-core".'),
 } as const;
+
+/** The id the Cloud returns for a dispatched remediation. */
+export const remediationIdSchema = z
+  .string()
+  .regex(ID_PATTERN, "a remediation id is letters, digits, hyphens and underscores only");
 
 export interface ToolResult {
   content: Array<{ type: "text"; text: string }>;

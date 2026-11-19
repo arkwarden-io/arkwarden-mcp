@@ -27,6 +27,40 @@ interface RequestOptions {
   accept?: "json" | "text";
 }
 
+/** The largest successful response body that is read. The biggest legitimate one is
+ *  a repository's CycloneDX export; anything past this is a mis-set URL or a hostile
+ *  server, and reading it to the end is what turned `limit: 1` into 1.2 GB of memory. */
+export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+/** An error body is only ever read to put a sentence in a message. */
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/** Read a body, refusing to buffer more than `maxBytes`. Cancels the stream when the
+ *  declared or actual size is over. Returns the text, or `null` when it was too big. */
+async function readCapped(response: Response, maxBytes: number): Promise<string | null> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
 export class infraweaverClient {
   constructor(private readonly config: Config) {}
 
@@ -79,6 +113,7 @@ export class infraweaverClient {
     }
 
     const url = `${this.config.apiUrl}${options.path}`;
+    assertConfined(url, this.config.apiUrl);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
@@ -105,8 +140,19 @@ export class infraweaverClient {
         method,
         headers,
         signal: controller.signal,
+        // The bearer must go to the configured host and nowhere else, and an answer
+        // from another host is not the Cloud's. Refuse a redirect instead of following it.
+        redirect: "manual",
         ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
       });
+
+      if (response.status >= 300 && response.status < 400) {
+        throw new infraweaverApiError(
+          502,
+          `infraweaver Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check INFRAWEAVER_API_URL: it should be the final address, not one that redirects.`,
+          "redirect",
+        );
+      }
 
       if (!response.ok) {
         const body = await safeReadBody(response);
@@ -117,10 +163,18 @@ export class infraweaverClient {
         });
       }
 
-      if (options.accept === "text") return await response.text();
+      const text = await readCapped(response, MAX_RESPONSE_BYTES);
+      if (text === null) {
+        throw new infraweaverApiError(
+          502,
+          `infraweaver Cloud's response for ${options.path} is larger than ${MAX_RESPONSE_BYTES / (1024 * 1024)} MB and was not read.`,
+          "too_large",
+        );
+      }
+      if (options.accept === "text") return text;
 
       try {
-        return await response.json();
+        return JSON.parse(text);
       } catch {
         throw new infraweaverApiError(
           502,
@@ -154,10 +208,29 @@ export class infraweaverClient {
 async function safeReadBody(response: Response): Promise<unknown> {
   const contentType = response.headers.get("content-type") ?? "";
   try {
-    if (contentType.includes("application/json")) return await response.json();
-    return await response.text();
+    const text = await readCapped(response, MAX_ERROR_BODY_BYTES);
+    if (text === null) return undefined;
+    if (contentType.includes("application/json")) return JSON.parse(text);
+    return text;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * The request must stay under `<apiUrl>/api/`. The path is built from tool input,
+ * and `fetch` resolves `..` segments (also written `%2e%2e`), so a path that looks
+ * confined can resolve elsewhere. Checked on the URL the way `fetch` will read it.
+ */
+function assertConfined(url: string, apiUrl: string): void {
+  const base = new URL(apiUrl).pathname.replace(/\/+$/, "");
+  const resolved = new URL(url);
+  if (resolved.origin !== new URL(apiUrl).origin || !resolved.pathname.startsWith(`${base}/api/`)) {
+    throw new infraweaverApiError(
+      400,
+      "The request path resolved outside the Cloud's /api/ routes and was not sent.",
+      "path_escape",
+    );
   }
 }
 

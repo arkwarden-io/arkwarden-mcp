@@ -17,7 +17,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
+import { guard, ok, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
 
 interface DispatchResponse {
   remediationId: string;
@@ -78,10 +78,7 @@ const dispatchOutput = {
 
 const statusInput = {
   ...repoInputShape,
-  remediationId: z
-    .string()
-    .min(1)
-    .describe("The id returned by infraweaver_remediate."),
+  remediationId: remediationIdSchema.describe("The id returned by infraweaver_remediate."),
 } as const;
 
 const statusOutput = {
