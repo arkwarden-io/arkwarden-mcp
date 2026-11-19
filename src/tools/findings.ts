@@ -131,22 +131,28 @@ export function flattenFindings(
 
   const all: Finding[] = (bom.vulnerabilities ?? []).map((v) => {
     // Normalize case so the finding field, the bySeverity keys, and ranking agree.
-    const severity = (v.ratings?.[0]?.severity ?? "unknown").toLowerCase();
+    // Only a known severity passes: the field is Cloud text, so anything else is
+    // "unknown" rather than a string an agent might read as an instruction.
+    const rawSeverity = cleanText(v.ratings?.[0]?.severity ?? "unknown", MAX_IDENTIFIER_CHARS).toLowerCase();
+    const severity = (SEVERITY_ORDER as readonly string[]).includes(rawSeverity) ? rawSeverity : "unknown";
     const { file, line } = parseLocation(
       propValue(v.properties, "infraweaver:location"),
     );
     return {
-      concernId:
-        (v["bom-ref"] ?? "").replace(/^infraweaver:finding:/, "") ||
-        (v.id ?? "unknown"),
+      concernId: cleanText(
+        (v["bom-ref"] ?? "").replace(/^infraweaver:finding:/, "") || (v.id ?? "unknown"),
+        MAX_IDENTIFIER_CHARS,
+      ),
       ruleId: cleanText(v.id ?? "unknown", MAX_IDENTIFIER_CHARS),
       source: cleanText(v.source?.name ?? "unknown", MAX_IDENTIFIER_CHARS),
       severity,
       file: file === null ? null : cleanText(file, MAX_IDENTIFIER_CHARS),
       line,
-      assessability:
+      assessability: cleanText(
         propValue(v.properties, "infraweaver:assessability") ?? "unknown",
-      analysisState: v.analysis?.state ?? "in_triage",
+        MAX_IDENTIFIER_CHARS,
+      ),
+      analysisState: cleanText(v.analysis?.state ?? "in_triage", MAX_IDENTIFIER_CHARS),
       // Scanner evidence quotes repository content: untrusted data, bounded.
       description: cleanText(v.description ?? v.id ?? "", MAX_MESSAGE_CHARS),
     };
