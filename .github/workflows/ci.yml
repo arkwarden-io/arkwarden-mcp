@@ -25,7 +25,7 @@ jobs:
       matrix:
         node: [24]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # checkout leaves the job's token in .git/config unless told not to,
           # where any later step (or an uploaded artifact containing .git) can
@@ -58,11 +58,21 @@ jobs:
       - name: Lockfile
         run: npm run lint:lockfile
 
+      # The shrinkwrap ships to consumers, so a known high or critical advisory in
+      # it is shipped with the package. Moderate ones are reported, not gating.
+      - name: Audit (shipped dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Build
         run: npm run build
 
+      # Tests with the coverage floors enforced (see package.json).
       - name: Test
-        run: npm test
+        run: npm run test:coverage
+
+      # Boots the built server over stdio and HTTP and calls it with a real client.
+      - name: Smoke
+        run: node scripts/smoke.mjs
 
       # engines.node is >=20.10 but everything above runs on 24, so nothing else
       # notices a dependency that cannot load on the floor. sigstore is one —

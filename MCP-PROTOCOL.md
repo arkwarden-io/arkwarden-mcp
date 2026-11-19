@@ -8,7 +8,7 @@ Reviewed **2026-09-05**.
 | | |
 | --- | --- |
 | **Protocol revision we speak** | **`2026-07-28`** — and only that |
-| **SDK** | `@modelcontextprotocol/server` / `express` / `node` **2.0.0** (the v2 packages) |
+| **SDK** | `@modelcontextprotocol/server` **2.3.x** / `express` **2.0.x** / `node` **2.1.x** (the v2 packages; exact versions are in `package.json`) |
 | **2025-era clients** | **Refused** (`legacy: "reject"` on both transports), with a `-32022 Unsupported protocol version` error naming the one revision we support |
 | **Why no compatibility shim** | There are no installed users to keep working, and a server that half-serves two eras is two servers to test |
 

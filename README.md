@@ -12,7 +12,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an
 | `infraweaver_verify_evidence` | none (offline) | Recompute a **Cloud** bundle's hash and check its embedded Ed25519 signature — no network. (Engine bundles use a detached `.sig`; see below.) |
 | `infraweaver_verify_keyless` | none (network) | Verify a **keyless Sigstore** attestation (`.sigstore.json`): DSSE signature + Fulcio cert identity + Rekor log — proves *which workflow* signed, no key to distribute. |
 | `infraweaver_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
-| `infraweaver_findings` | org token | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
+| `infraweaver_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
 | `infraweaver_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
 | `infraweaver_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
 | `infraweaver_remediate` | org token (`remediate:write`) | **Write.** Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |

@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    # Hold a bump PR until the release is a day old, as the sibling repos do.
+    # Security updates ignore the cooldown, so advisory latency is unaffected.
+    cooldown:
+      default-days: 1
+    open-pull-requests-limit: 5
+    groups:
+      dev-tooling:
+        patterns:
+          - "@biomejs/*"
+          - "c8"
+          - "knip"
+          - "tsx"
+          - "typescript"
+          - "@types/*"
+      mcp-sdk:
+        patterns:
+          - "@modelcontextprotocol/*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 1

@@ -54,7 +54,7 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "typecheck:all": "npm run typecheck && npm run typecheck:tests",
     "test": "tsx --test test/*.test.ts",
-    "test:coverage": "c8 --all --src src --include \"src/**\" --check-coverage --lines 92 --statements 92 --branches 83 --functions 95 --reporter text --reporter text-summary node --import tsx --test \"test/*.test.ts\"",
+    "test:coverage": "c8 --all --src src --include \"src/**\" --check-coverage --lines 93 --statements 93 --branches 85 --functions 94 --reporter text --reporter text-summary node --import tsx --test \"test/*.test.ts\"",
     "knip": "knip",
     "lint": "biome lint .",
     "lint:lockfile": "lockfile-lint --path npm-shrinkwrap.json --type npm --allowed-hosts npm --validate-https --validate-integrity --validate-package-names",

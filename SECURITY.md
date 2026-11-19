@@ -8,7 +8,7 @@ the infraweaver engine.
 
 **Do not open a public issue for security vulnerabilities.**
 
-Report privately via GitHub's [private vulnerability reporting](https://github.com/infraweaver/infraweaver/security/advisories/new),
+Report privately via GitHub's [private vulnerability reporting](https://github.com/infraweaver-io/infraweaver-mcp/security/advisories/new),
 or email <security@infraweaver.io>. Please say that the report concerns
 `infraweaver-mcp` and give the affected version.
 
@@ -18,7 +18,7 @@ Acknowledgement within 3 working days, triage within 10 working days, a
 coordinated disclosure timeline agreed with you, and severity-keyed remediation
 targets. The full policy — including the **safe-harbour terms for good-faith
 research** — is the engine's
-[`SECURITY.md`](https://github.com/infraweaver/infraweaver/blob/main/SECURITY.md),
+[`SECURITY.md`](https://github.com/infraweaver-io/infraweaver-action/blob/main/SECURITY.md),
 which governs this package too.
 
 ## Scope
@@ -37,6 +37,6 @@ upstream — though we do want a heads-up if our use amplifies them.
 Security fixes target the latest published minor line. Support period and
 update availability match the engine: **5 years** of support per minor line and
 **10 years** of update availability, per
-[`SECURITY.md`](https://github.com/infraweaver/infraweaver/blob/main/SECURITY.md).
+[`SECURITY.md`](https://github.com/infraweaver-io/infraweaver-action/blob/main/SECURITY.md).
 
 ⚠️ This package is pre-1.0. Pin an exact version in production.
