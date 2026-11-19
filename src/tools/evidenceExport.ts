@@ -10,7 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { guard, ok, repoInputShape } from "./shared.js";
+import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface EvidenceBundle {
   schema?: string;
@@ -22,6 +22,12 @@ interface EvidenceBundle {
   content_hash?: string;
   signature?: { key_id?: string; fingerprint_sha256?: string };
 }
+
+/** What makes a body an evidence bundle: the schema tag and a controls array. */
+const bundleSchema = z.looseObject({
+  schema: z.string().min(1),
+  controls: z.array(z.unknown()),
+});
 
 const outputShape = {
   owner: z.string(),
@@ -68,11 +74,13 @@ export function registerEvidenceExport(
     },
     guard("infraweaver_evidence_export", async ({ owner, repo, framework }) => {
       const query = framework ? `?framework=${encodeSegment(framework)}` : "";
-      const bundle = await client.getJson<EvidenceBundle>({
+      const raw = await client.getJson<unknown>({
         path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/evidence-export${query}`,
         owner,
         repo,
       });
+      parseCloudResponse(bundleSchema, raw, "evidence bundle");
+      const bundle = raw as EvidenceBundle;
 
       // Sanitize the pass-through summary to Record<string,number>: the strict
       // output schema would otherwise throw (bypassing the friendly error path) if

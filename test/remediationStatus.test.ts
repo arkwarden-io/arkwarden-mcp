@@ -101,8 +101,30 @@ describe("infraweaver_remediation_status", () => {
     assert.match(result.content[0]!.text, /merged — PR #7 \(\?\) \[terminal\]\.$/);
   });
 
-  it("degrades a partial response to schema-valid defaults instead of throwing", async () => {
+  it("refuses a response with no id or state instead of reporting state unknown", async () => {
     const { handlers } = setup({ getJson: async () => ({}) });
+    const result = await handlers.get("infraweaver_remediation_status")!({
+      owner: "acme",
+      repo: "core",
+      remediationId: "rem-3",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unrecognised remediation status/);
+  });
+
+  it("refuses a dispatch response with no remediation id", async () => {
+    const { handlers } = setup({ postJson: async () => ({ unexpected: true }) });
+    const result = await handlers.get("infraweaver_remediate")!({
+      owner: "acme",
+      repo: "core",
+      concernIds: ["c-1"],
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unrecognised remediation dispatch/);
+  });
+
+  it("degrades a partial response to schema-valid defaults instead of throwing", async () => {
+    const { handlers } = setup({ getJson: async () => ({ id: "rem-3", state: "requested" }) });
     const result = await handlers.get("infraweaver_remediation_status")!({
       owner: "acme",
       repo: "core",
@@ -111,13 +133,13 @@ describe("infraweaver_remediation_status", () => {
     const s = result.structuredContent!;
     assert.equal(result.isError, undefined);
     assert.equal(s.remediationId, "rem-3", "falls back to the id the caller asked about");
-    assert.equal(s.state, "unknown");
+    assert.equal(s.state, "requested");
     assert.equal(s.terminal, false);
     assert.equal(s.prNumber, null);
     assert.equal(s.branch, null);
     assert.deepEqual(s.concernIds, []);
     assert.equal(s.createdAt, "");
-    assert.match(result.content[0]!.text, /rem-3: unknown\.$/);
+    assert.match(result.content[0]!.text, /rem-3: requested\.$/);
   });
 
   it("does not trust a non-array concernIds", async () => {

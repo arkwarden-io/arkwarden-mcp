@@ -107,6 +107,12 @@ anything it does not recognise into `excluded.other` rather than dropping it, an
 `test/findings.test.ts` pins that bucket. If you add a state in `analysisFor`, decide here
 whether it is open and give it its own counter.
 
+"Open" is `in_triage` AND `infraweaver:assessability` of `fail` (or absent, from an older Cloud): the
+dispatch route takes only `fail`, and `not-applicable`, `inconclusive` and `not-code-verifiable` are
+counted in `excluded` (`inconclusive` and `not-code-verifiable` as `notAssessed`: unknown, never clean).
+Every tool parses the Cloud body with `parseCloudResponse` before reading it, so a body of the wrong
+shape is an error, not "0 findings".
+
 **Named pair: `src/evidence/verify.ts` `canonicalize` <=> `@infraweaver-io/core/contentHash`.**
 The offline verifier's canonicaliser is a deliberate fork of the Cloud signer's (same reason: no
 package dependency). Drift makes every genuine bundle fail to verify. Pinned by

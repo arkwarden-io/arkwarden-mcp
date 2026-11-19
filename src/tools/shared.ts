@@ -29,6 +29,27 @@ export interface ToolResult {
   [key: string]: unknown;
 }
 
+/**
+ * Parse a Cloud response with a local schema. A body of the wrong shape (a proxy,
+ * a mis-set INFRAWEAVER_API_URL, an API change) must surface as an error: every
+ * tool reads its fields with defaults, so unparsed it would read as "0 findings"
+ * or "0 controls", a clean result for a repo nobody looked at.
+ */
+export function parseCloudResponse<S extends z.ZodType>(
+  schema: S,
+  data: unknown,
+  what: string,
+): z.output<S> {
+  const parsed = schema.safeParse(data);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  const where = issue?.path.length ? ` at ${issue.path.join(".")}` : "";
+  throw new infraweaverApiError(
+    502,
+    `infraweaver Cloud returned an unrecognised ${what} response${where}. The result is unknown, not clean: check INFRAWEAVER_API_URL and retry.`,
+  );
+}
+
 /** A success result: a human-readable summary plus machine-readable structure. */
 export function ok(
   summary: string,

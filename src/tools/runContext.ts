@@ -65,9 +65,12 @@ export function registerRunContext(
         repo,
       });
 
-      if (typeof data.plan !== "string" && data.plan !== null) {
+      if (
+        (typeof data.plan !== "string" && data.plan !== null) ||
+        typeof data.oss !== "boolean"
+      ) {
         return fail(
-          "infraweaver Cloud returned an unrecognized run-context payload (no plan).",
+          "infraweaver Cloud returned an unrecognized run-context payload (no plan or oss flag).",
         );
       }
 

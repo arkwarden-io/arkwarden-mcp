@@ -18,6 +18,16 @@
  * with no explanation, which reads as a partial failure of the remediation rather
  * than as a selection that was never actionable.
  *
+ * `in_triage` alone is still not "dispatchable": the Cloud emits it for every
+ * finding that is not suppressed and whose assessability is not `pass`, which
+ * includes `not-applicable`, `inconclusive` and `not-code-verifiable`, and the
+ * dispatch route accepts only `assessability === "fail"`. So a finding is listed
+ * as open when it is `in_triage` AND `fail` (or carries no assessability at all,
+ * which an older Cloud does; it cannot be shown to be anything else). The rest
+ * are counted: `notApplicable` is the engine's own call, but `notAssessed`
+ * (`inconclusive`, `not-code-verifiable`) means no scanner could say, which is
+ * unknown, never clean.
+ *
  * What is filtered out is COUNTED, not silently dropped: a repo whose findings
  * are mostly suppressed should look like that, rather than looking clean.
  */
@@ -26,7 +36,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { guard, ok, repoInputShape } from "./shared.js";
+import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 export const SEVERITY_ORDER = [
   "critical",
@@ -73,6 +83,10 @@ interface Finding {
 interface ExcludedCounts {
   suppressed: number;
   resolved: number;
+  /** Open in the Cloud's triage but the engine judged the rule not to apply. */
+  notApplicable: number;
+  /** Open in the Cloud's triage but no scanner could decide: unknown, not clean. */
+  notAssessed: number;
   other: number;
 }
 // Not exported: nothing imports it by name, and it is reachable as
@@ -88,6 +102,16 @@ export interface FlattenedFindings {
 
 /** The one `analysis.state` that means a finding is still outstanding. */
 const OPEN_STATE = "in_triage";
+
+/**
+ * The shape this tool needs from the Cloud's CycloneDX view. `bomFormat` and an
+ * array `vulnerabilities` are required: a body without them is not a BOM, and
+ * reading it as one reports a repository with no findings.
+ */
+const bomSchema = z.looseObject({
+  bomFormat: z.literal("CycloneDX"),
+  vulnerabilities: z.array(z.looseObject({})),
+});
 
 /**
  * Flatten a CycloneDX evidence BOM into a filtered, severity-sorted finding list.
@@ -127,9 +151,26 @@ export function flattenFindings(
   // Openness is decided BEFORE severity, so `total` and `bySeverity` describe the
   // open set. Counting first and filtering second would report a severity
   // breakdown of findings the caller is not being shown.
-  const excluded: ExcludedCounts = { suppressed: 0, resolved: 0, other: 0 };
+  const excluded: ExcludedCounts = {
+    suppressed: 0,
+    resolved: 0,
+    notApplicable: 0,
+    notAssessed: 0,
+    other: 0,
+  };
   const open = all.filter((f) => {
-    if (f.analysisState === OPEN_STATE) return true;
+    if (f.analysisState === OPEN_STATE) {
+      if (f.assessability === "fail" || f.assessability === "unknown")
+        return true;
+      if (f.assessability === "not-applicable") excluded.notApplicable += 1;
+      else if (
+        f.assessability === "inconclusive" ||
+        f.assessability === "not-code-verifiable"
+      )
+        excluded.notAssessed += 1;
+      else excluded.other += 1;
+      return false;
+    }
     if (f.analysisState === "not_affected") excluded.suppressed += 1;
     else if (f.analysisState === "resolved") excluded.resolved += 1;
     else excluded.other += 1;
@@ -175,6 +216,8 @@ const outputShape = {
   excluded: z.object({
     suppressed: z.number(),
     resolved: z.number(),
+    notApplicable: z.number(),
+    notAssessed: z.number(),
     other: z.number(),
   }),
 } as const;
@@ -237,9 +280,10 @@ export function registerFindings(
         "List the open Terraform findings infraweaver has recorded for a connected repository — each " +
         "with severity, scanner source, rule id, file:line and remediation state. Use this to answer " +
         '"what is wrong with this repo\'s infrastructure" or to pick what to fix next. Suppressed ' +
-        "findings and ones a re-scan has verified as fixed are NOT listed; `excluded` counts them, so " +
-        "a repo whose findings are mostly suppressed does not read as clean. Concern ids from here are " +
-        "the ones infraweaver_remediate can actually dispatch. Requires INFRAWEAVER_API_TOKEN with the " +
+        "findings, ones a re-scan has verified as fixed, and ones the engine judged not applicable or could " +
+        "not assess are NOT listed; `excluded` counts them (`notAssessed` means no scanner could decide, " +
+        "which is unknown, not clean). Concern ids from here are the ones infraweaver_remediate can " +
+        "actually dispatch. Requires INFRAWEAVER_API_TOKEN with the " +
         "evidence:read scope. Private repos need a paid plan.",
       inputSchema: z.object(inputShape),
       outputSchema: z.object(outputShape),
@@ -248,11 +292,13 @@ export function registerFindings(
     guard(
       "infraweaver_findings",
       async ({ owner, repo, minSeverity, limit }) => {
-        const bom = await client.getJson<CycloneDxBom>({
+        const raw = await client.getJson<unknown>({
           path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/evidence-export?format=cyclonedx`,
           owner,
           repo,
         });
+        parseCloudResponse(bomSchema, raw, "findings (CycloneDX)");
+        const bom = raw as CycloneDxBom;
 
         const flat = flattenFindings(bom, {
           ...(minSeverity ? { minSeverity } : {}),
@@ -273,6 +319,10 @@ export function registerFindings(
         const notOpen = [
           flat.excluded.suppressed && `${flat.excluded.suppressed} suppressed`,
           flat.excluded.resolved && `${flat.excluded.resolved} verified fixed`,
+          flat.excluded.notApplicable &&
+            `${flat.excluded.notApplicable} not applicable`,
+          flat.excluded.notAssessed &&
+            `${flat.excluded.notAssessed} could not be assessed (unknown, not clean)`,
           flat.excluded.other && `${flat.excluded.other} in another state`,
         ].filter(Boolean);
         const asideText = notOpen.length ? ` Not counted: ${notOpen.join(", ")}.` : "";

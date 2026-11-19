@@ -20,6 +20,7 @@ import type { infraweaverClient } from "../src/api/client.ts";
 import { infraweaverApiError } from "../src/api/errors.ts";
 import { registerCrosswalk } from "../src/tools/crosswalk.ts";
 import { registerEvidenceExport } from "../src/tools/evidenceExport.ts";
+import { registerFindings } from "../src/tools/findings.ts";
 import { registerHealthScore } from "../src/tools/healthScore.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -161,7 +162,7 @@ describe("infraweaver_evidence_export", () => {
     const { handlers } = setup(registerEvidenceExport, {
       getJson: async (opts) => {
         captured = opts;
-        return {};
+        return { schema: "infraweaver.evidence/v1", controls: [] };
       },
     });
     const result = await handlers.get("infraweaver_evidence_export")!({
@@ -175,8 +176,9 @@ describe("infraweaver_evidence_export", () => {
   it("survives a minimal/odd bundle: nulls where fields are absent, non-numeric counts dropped", async () => {
     const { handlers } = setup(registerEvidenceExport, {
       getJson: async () => ({
+        schema: "infraweaver.evidence/v1",
         summary: { pass: "3", fail: 1, weird: Number.NaN, inf: Number.POSITIVE_INFINITY },
-        controls: "not-an-array",
+        controls: [],
       }),
     });
     const result = await handlers.get("infraweaver_evidence_export")!({
@@ -196,7 +198,7 @@ describe("infraweaver_evidence_export", () => {
 
   it("says 'no controls' when every count is zero", async () => {
     const { handlers } = setup(registerEvidenceExport, {
-      getJson: async () => ({ summary: { pass: 0, fail: 0 }, controls: [] }),
+      getJson: async () => ({ schema: "infraweaver.evidence/v1", summary: { pass: 0, fail: 0 }, controls: [] }),
     });
     const result = await handlers.get("infraweaver_evidence_export")!({
       owner: "acme",
@@ -292,5 +294,41 @@ describe("infraweaver_health_score", () => {
     });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /unreachable/);
+  });
+});
+
+describe("a Cloud response of the wrong shape is an error, never a clean result", () => {
+  const wrong = { unexpected: true };
+
+  it("infraweaver_findings refuses a body that is not a CycloneDX BOM", async () => {
+    const { handlers } = setup(registerFindings, { getJson: async () => wrong });
+    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unrecognised findings/);
+    assert.match(result.content[0]!.text, /unknown, not clean/);
+  });
+
+  it("infraweaver_findings refuses a BOM whose vulnerabilities is not an array", async () => {
+    const { handlers } = setup(registerFindings, {
+      getJson: async () => ({ bomFormat: "CycloneDX", vulnerabilities: null }),
+    });
+    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, true);
+  });
+
+  it("infraweaver_findings still reports a real BOM with no findings as zero", async () => {
+    const { handlers } = setup(registerFindings, {
+      getJson: async () => ({ bomFormat: "CycloneDX", vulnerabilities: [] }),
+    });
+    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, undefined);
+    assert.match(result.content[0]!.text, /0 open findings/);
+  });
+
+  it("infraweaver_evidence_export refuses a body with no schema or controls", async () => {
+    const { handlers } = setup(registerEvidenceExport, { getJson: async () => wrong });
+    const result = await handlers.get("infraweaver_evidence_export")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unrecognised evidence bundle/);
   });
 });

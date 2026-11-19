@@ -17,7 +17,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { guard, ok, repoInputShape } from "./shared.js";
+import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface DispatchResponse {
   remediationId: string;
@@ -39,6 +39,17 @@ interface StatusResponse {
   branch: string | null;
   createdAt: string;
 }
+
+// A dispatch that came back without an id cannot be polled, and a status without a
+// state is not "unknown", it is a response this tool does not understand.
+const dispatchResponseSchema = z.looseObject({
+  remediationId: z.string().min(1),
+  state: z.string().min(1),
+});
+const statusResponseSchema = z.looseObject({
+  id: z.string().min(1),
+  state: z.string().min(1),
+});
 
 const dispatchInput = {
   ...repoInputShape,
@@ -115,12 +126,14 @@ export function registerRemediate(
       },
     },
     guard("infraweaver_remediate", async ({ owner, repo, concernIds }) => {
-      const data = await client.postJson<DispatchResponse>({
+      const raw = await client.postJson<unknown>({
         path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/remediations`,
         owner,
         repo,
         body: { concernIds },
       });
+      parseCloudResponse(dispatchResponseSchema, raw, "remediation dispatch");
+      const data = raw as DispatchResponse;
 
       const structured = {
         owner,
@@ -158,17 +171,19 @@ export function registerRemediate(
     guard(
       "infraweaver_remediation_status",
       async ({ owner, repo, remediationId }) => {
-        const data = await client.getJson<StatusResponse>({
+        const raw = await client.getJson<unknown>({
           path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/remediations/${encodeSegment(remediationId)}`,
           owner,
           repo,
         });
+        parseCloudResponse(statusResponseSchema, raw, "remediation status");
+        const data = raw as StatusResponse;
 
         const structured = {
           owner,
           repo,
-          remediationId: data.id ?? remediationId,
-          state: data.state ?? "unknown",
+          remediationId: data.id,
+          state: data.state,
           terminal: Boolean(data.terminal),
           prNumber: data.prNumber ?? null,
           branch: data.branch ?? null,

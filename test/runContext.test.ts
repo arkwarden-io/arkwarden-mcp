@@ -84,3 +84,11 @@ test("infraweaver_run_context still fails a payload with no plan field", async (
   assert.ok(message);
   assert.match(message.text, /unrecognized run-context payload/);
 });
+
+test("infraweaver_run_context fails a payload with no oss flag instead of calling the repo plain OSS", async () => {
+  const handlers = setup({
+    getJson: async () => ({ settings: null, plan: "team", requiredControls: [] }),
+  });
+  const result = await handlers.get("infraweaver_run_context")!({ owner: "acme", repo: "core" });
+  assert.equal(result.isError, true);
+});

@@ -187,7 +187,7 @@ test("total and bySeverity describe the OPEN set, not everything in the BOM", ()
 test("what is excluded is counted, by reason, rather than silently dropped", () => {
   // A repo whose findings are all suppressed must not read as clean.
   const flat = flattenFindings(MIXED_BOM);
-  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, other: 0 });
+  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, notApplicable: 0, notAssessed: 0, other: 0 });
 });
 
 test("a state neither open nor known lands in `other` instead of vanishing", () => {
@@ -205,7 +205,7 @@ test("a state neither open nor known lands in `other` instead of vanishing", () 
     ],
   });
   assert.equal(flat.total, 0, "an unrecognised state must not be reported as open");
-  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, other: 1 });
+  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, notApplicable: 0, notAssessed: 0, other: 1 });
 });
 
 test("a vulnerability with no analysis block is treated as open", () => {
@@ -218,7 +218,7 @@ test("a vulnerability with no analysis block is treated as open", () => {
     ],
   });
   assert.equal(flat.total, 1);
-  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, other: 0 });
+  assert.deepEqual(flat.excluded, { suppressed: 0, resolved: 0, notApplicable: 0, notAssessed: 0, other: 0 });
 });
 
 test("minSeverity narrows the open set without changing what was excluded", () => {
@@ -230,5 +230,44 @@ test("minSeverity narrows the open set without changing what was excluded", () =
     flat.findings.map((f) => f.concernId),
     ["open-crit"],
   );
-  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, other: 0 });
+  assert.deepEqual(flat.excluded, { suppressed: 1, resolved: 1, notApplicable: 0, notAssessed: 0, other: 0 });
+});
+
+/* -------------------------------------------------------------------------- *
+ * in_triage is not the same as dispatchable: the Cloud emits it for every
+ * assessability but `pass`, and dispatches only `fail`.
+ * -------------------------------------------------------------------------- */
+
+function triaged(id: string, assessability: string): NonNullable<CycloneDxBom["vulnerabilities"]>[number] {
+  return {
+    "bom-ref": `infraweaver:finding:${id}`,
+    id: `rule:${id}`,
+    ratings: [{ severity: "high" }],
+    analysis: { state: "in_triage" },
+    properties: [{ name: "infraweaver:assessability", value: assessability }],
+  };
+}
+
+test("one in_triage finding per assessability: only `fail` is listed, the rest are counted", () => {
+  const flat = flattenFindings({
+    vulnerabilities: [
+      triaged("f", "fail"),
+      triaged("na", "not-applicable"),
+      triaged("inc", "inconclusive"),
+      triaged("ncv", "not-code-verifiable"),
+      triaged("new", "something-new"),
+    ],
+  });
+  assert.deepEqual(
+    flat.findings.map((f) => f.concernId),
+    ["f"],
+  );
+  assert.equal(flat.total, 1);
+  assert.deepEqual(flat.excluded, {
+    suppressed: 0,
+    resolved: 0,
+    notApplicable: 1,
+    notAssessed: 2,
+    other: 1,
+  });
 });
