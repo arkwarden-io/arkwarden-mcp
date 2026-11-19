@@ -247,3 +247,16 @@ test("a bundle claiming another key's fingerprint FAILS and reports the derived 
   assert.equal(surfaced.fingerprintSha256, forged.fingerprint);
   assert.equal(surfaced.claimedFingerprintSha256, genuine.fingerprint);
 });
+
+test("a bundle string with a repeated or __proto__ key is refused, not verified on the last value", async () => {
+  const { run } = setup();
+  const dup = await run({ bundle: '{"content_hash":"sha256:a","content_hash":"sha256:b"}' });
+  assert.equal(dup.isError, true);
+  assert.match(dup.content[0]?.text ?? "", /duplicate key/);
+  const proto = await run({ bundle: '{"__proto__":{"x":1},"content_hash":"sha256:a"}' });
+  assert.equal(proto.isError, true);
+  assert.match(proto.content[0]?.text ?? "", /__proto__/);
+  // The object form: a __proto__ own key (as a client's JSON.parse leaves it) is refused too.
+  const asObject = await run({ bundle: JSON.parse('{"__proto__":{"x":1},"content_hash":"sha256:a"}') });
+  assert.equal(asObject.isError, true);
+});

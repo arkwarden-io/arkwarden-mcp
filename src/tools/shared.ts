@@ -88,12 +88,31 @@ export function guard<Args>(
   handler: (args: Args) => Promise<ToolResult>,
 ): (args: Args) => Promise<ToolResult> {
   return async (args: Args) => {
+    const started = Date.now();
+    // One info line per call (tool, repo, outcome, duration), so a remediation
+    // dispatched through the hosted transport can be traced. Arguments other than
+    // owner/repo are not logged: they can carry finding text or a whole bundle.
+    const done = (outcome: string): void => {
+      const { owner, repo } = (args ?? {}) as { owner?: unknown; repo?: unknown };
+      logger.info("tool call", {
+        tool: toolName,
+        ...(typeof owner === "string" && typeof repo === "string"
+          ? { repo: `${owner.slice(0, 100)}/${repo.slice(0, 100)}` }
+          : {}),
+        outcome,
+        ms: Date.now() - started,
+      });
+    };
     try {
-      return await handler(args);
+      const result = await handler(args);
+      done(result.isError ? "error" : "ok");
+      return result;
     } catch (error) {
       if (error instanceof infraweaverApiError) {
+        done(`error ${error.status}`);
         return fail(error.message);
       }
+      done("failed");
       logger.error(`tool ${toolName} threw`, {
         error: error instanceof Error ? error.message : String(error),
       });

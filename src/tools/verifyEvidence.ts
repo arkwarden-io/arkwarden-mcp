@@ -27,6 +27,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DEFAULT_EVIDENCE_FINGERPRINTS } from "../evidence/fingerprints.js";
+import { hasProtoKey, parseStrictJson, StrictJsonError } from "../evidence/strictJson.js";
 import { verifyEvidenceBundle } from "../evidence/verify.js";
 import { fail, guard, ok } from "./shared.js";
 
@@ -188,12 +189,19 @@ export function registerVerifyEvidence(server: McpServer): void {
         let parsed: Record<string, unknown>;
         if (typeof bundle === "string") {
           try {
-            parsed = JSON.parse(bundle) as Record<string, unknown>;
-          } catch {
-            return fail("The bundle string is not valid JSON.");
+            parsed = parseStrictJson(bundle) as Record<string, unknown>;
+          } catch (error) {
+            return fail(
+              error instanceof StrictJsonError
+                ? `The bundle string is not accepted: ${error.message}. A repeated or __proto__ key would verify on one value while a reader sees another.`
+                : "The bundle string is not valid JSON.",
+            );
           }
         } else {
           parsed = bundle;
+          // An object has already been parsed by the caller's client, which may have
+          // dropped a duplicate key; only a `__proto__` key can still be seen here.
+          if (hasProtoKey(parsed)) return fail('The bundle carries a "__proto__" key and is not accepted.');
         }
 
         if (!parsed || typeof parsed !== "object") {

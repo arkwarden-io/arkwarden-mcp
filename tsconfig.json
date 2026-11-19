@@ -10,8 +10,10 @@
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
+    // No source or declaration maps: they point at ../src, which is not published,
+    // so they would be half the tarball and no use to a consumer.
+    "declarationMap": false,
+    "sourceMap": false,
 
     "strict": true,
     "noUncheckedIndexedAccess": true,
