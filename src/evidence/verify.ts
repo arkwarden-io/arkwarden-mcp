@@ -12,8 +12,8 @@
  * self-consistency check then passes. Authenticity ("this is really infraweaver's")
  * is established ONLY by comparing the embedded `fingerprint_sha256` against
  * infraweaver's PUBLISHED fingerprint. So `provenanceConfirmed` is true only when
- * the embedded fingerprint is in a caller-supplied pin set; `verified` never
- * implies authenticity on its own. This mirrors the Cloud `/verify` page, which
+ * the key's fingerprint is in a caller-supplied pin set, and `verified` requires
+ * it: a self-signed bundle is only `integrityVerified`. This mirrors the Cloud `/verify` page, which
  * likewise leaves the out-of-band fingerprint comparison to the auditor.
  *
  * The `canonicalize` here is a byte-for-byte port of the Cloud signer's
@@ -27,13 +27,17 @@
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 
 export interface VerificationResult {
-  /** Cryptographically sound: the hash recomputes AND a valid Ed25519 signature is
-   *  present (signatureValid === true) AND no supplied pin contradicted it. An
-   *  UNSIGNED bundle is `verified: false` even when its hash matches — hash-only
-   *  integrity is reported via `hashMatches`, so downstream code that branches on
-   *  this boolean can't mistake an unsigned bundle for a signed, verified one.
-   *  Does NOT prove authenticity — see `provenanceConfirmed`. */
+  /** Authentic AND intact: `integrityVerified` AND the signing key matches a pinned
+   *  infraweaver fingerprint (`provenanceConfirmed === true`). A bundle anyone could
+   *  have produced — signed with their own key, with no pin to contradict it — is
+   *  `verified: false`, so code branching on this boolean cannot take a self-signed
+   *  bundle for infraweaver's. */
   verified: boolean;
+  /** Cryptographically sound, authenticity aside: the hash recomputes, a valid
+   *  Ed25519 signature is present, the embedded fingerprint is the key's own, and no
+   *  supplied pin contradicted it. An UNSIGNED bundle is `false` even when its hash
+   *  matches (hash-only integrity is `hashMatches`). Does NOT prove authenticity. */
+  integrityVerified: boolean;
   /** the bundle recomputed its own content_hash. */
   hashMatches: boolean;
   /** true when a signature was present and valid; false when present-and-invalid;
@@ -55,10 +59,15 @@ export interface VerificationResult {
      *  `keyId`: anyone holding the bundle can rewrite it without breaking the
      *  signature. */
     signedAt: string;
-    /** sha256 of the SPKI DER of the embedded key — the handle to compare against
-     *  infraweaver's published fingerprint. */
+    /** sha256 of the SPKI DER of the embedded key, DERIVED here from the key — the
+     *  handle to compare against infraweaver's published fingerprint. Never the
+     *  bundle's own claim. */
     fingerprintSha256: string;
-    /** the embedded fingerprint matches the embedded key (self-consistency only). */
+    /** `signature.fingerprint_sha256` as the bundle states it. UNSIGNED metadata: a
+     *  forger can claim any value, so it is never used for a verdict. */
+    claimedFingerprintSha256: string;
+    /** the embedded fingerprint claim equals the fingerprint derived from the key.
+     *  A mismatch fails verification: a genuine bundle never has one. */
     fingerprintMatches: boolean;
   } | null;
   /** human-readable notes on anything that failed or was skipped. */
@@ -165,7 +174,7 @@ export function verifyEvidenceBundle(
         const fingerprintMatches = derivedFingerprint === claimedFingerprint;
         if (!fingerprintMatches)
           issues.push(
-            "Embedded fingerprint_sha256 does not match the embedded public_key — compare the key against infraweaver's published fingerprint out-of-band.",
+            "Embedded fingerprint_sha256 does not match the embedded public_key, so the bundle is NOT verified: a genuine bundle never has this mismatch. The fingerprint reported here is the one derived from the key.",
           );
 
         // The Cloud signer signs the UTF-8 bytes of the `content_hash` STRING.
@@ -199,7 +208,8 @@ export function verifyEvidenceBundle(
           algorithm,
           keyId: String(s.key_id ?? ""),
           signedAt: String(s.signed_at ?? ""),
-          fingerprintSha256: claimedFingerprint,
+          fingerprintSha256: derivedFingerprint,
+          claimedFingerprintSha256: claimedFingerprint,
           fingerprintMatches,
         };
       } catch (error) {
@@ -219,16 +229,24 @@ export function verifyEvidenceBundle(
     );
   }
 
-  // `verified` requires a VALID signature (signatureValid === true), not merely
-  // "not invalid" — an unsigned bundle (signatureValid === null) is NOT verified,
-  // so callers branching on the boolean can't treat hash-only integrity as a
-  // signed, verified bundle. Authenticity still lives in `provenanceConfirmed`;
-  // a false pin match must never read as verified.
-  const verified =
-    hashMatches && signatureValid === true && provenanceConfirmed !== false;
+  // Integrity requires a VALID signature (signatureValid === true), not merely
+  // "not invalid" — an unsigned bundle (signatureValid === null) has none — and
+  // a fingerprint claim that is the key's own: a bundle claiming a fingerprint
+  // its key does not have is forged, whatever else holds. A false pin match is
+  // never integrity either.
+  const integrityVerified =
+    hashMatches &&
+    signatureValid === true &&
+    signatureInfo?.fingerprintMatches === true &&
+    provenanceConfirmed !== false;
+  // `verified` is the authentic verdict: integrity AND a pinned key. With no pin
+  // anyone could have produced the bundle, so the boolean callers branch on must
+  // not say yes; the weaker answer is `integrityVerified`.
+  const verified = integrityVerified && provenanceConfirmed === true;
 
   return {
     verified,
+    integrityVerified,
     hashMatches,
     signatureValid,
     provenanceConfirmed,

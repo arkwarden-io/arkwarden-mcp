@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Bundle } from "sigstore";
 import {
-  certificateSanUri,
   inTotoStatementOf,
   leafCertificatePem,
   sanBelongsToOwner,
@@ -49,9 +48,6 @@ test("leafCertificatePem returns null when no cert is present", () => {
   assert.equal(leafCertificatePem({} as unknown as Bundle), null);
 });
 
-test("certificateSanUri reads the workflow-identity URI SAN", () => {
-  assert.equal(certificateSanUri(fixture.pem), WORKFLOW_URI);
-});
 
 test("sanBelongsToRepo matches the owning repo and rejects look-alikes", () => {
   assert.equal(sanBelongsToRepo(WORKFLOW_URI, "acme", "core"), true);
@@ -70,7 +66,7 @@ test("inTotoStatementOf decodes the DSSE payload's subject digest + predicateTyp
     subject: [
       { name: "infraweaver-evidence.json", digest: { sha256: "abc123" } },
     ],
-    predicateType: "https://infraweaver.dev/attestations/evidence/v1",
+    predicateType: "https://infraweaver.io/attestations/evidence/v1",
     predicate: { posture: "pass" },
   };
   const bundle = {
@@ -81,7 +77,7 @@ test("inTotoStatementOf decodes the DSSE payload's subject digest + predicateTyp
   const decoded = inTotoStatementOf(bundle);
   assert.equal(
     decoded?.predicateType,
-    "https://infraweaver.dev/attestations/evidence/v1",
+    "https://infraweaver.io/attestations/evidence/v1",
   );
   assert.equal(decoded?.subject?.[0]?.digest?.sha256, "abc123");
 });
@@ -167,11 +163,12 @@ test("sanBelongsToOwner matches any repo of the owner and rejects look-alikes", 
 });
 
 /* -------------------------------------------------------------------------- *
- * An owner on its own is an assertion. It used to be judged only together with
- * a repo, so `owner: "acme"` alone let ANY GitHub workflow pass. These reach the
- * live Sigstore verify like the malformed-cert cases above, and likewise assert
- * nothing that depends on it: the fixture cert is real but not Fulcio-issued, so
- * `verified` is false either way, and `repoMatches` is judged before sigstore.
+ * Identity is read from the signer sigstore VERIFIED, never from the JSON.
+ *
+ * `verifyKeylessBundle` takes the verifier as a third argument, so what is
+ * judged here is this tool's verdict logic, offline: a stub stands in for
+ * sigstore and returns the signer it would have verified. The live sigstore
+ * path is network, exercised in CI.
  * -------------------------------------------------------------------------- */
 
 const fixtureBundle = {
@@ -179,20 +176,158 @@ const fixtureBundle = {
   dsseEnvelope: { payload: "", payloadType: "application/vnd.in-toto+json", signatures: [] },
 } as unknown as Bundle;
 
+type Policy = { certificateIssuer: string; certificateIdentityURI?: string };
+
+/** A verifier that accepts every bundle and reports `san` as the verified signer. */
+function acceptingVerifier(san: string | undefined, seen: Policy[] = []) {
+  return async (_bundle: Bundle, policy: Policy) => {
+    seen.push(policy);
+    return { identity: { subjectAlternativeName: san } };
+  };
+}
+
+const rejectingVerifier = async () => {
+  throw new Error("no valid signature");
+};
+
 test("an owner-only assertion is judged: the right owner matches", async () => {
-  const result = await verifyKeylessBundle(fixtureBundle, { owner: "acme" });
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { owner: "acme" },
+    acceptingVerifier(WORKFLOW_URI),
+  );
   assert.equal(result.identityUri, WORKFLOW_URI);
   assert.equal(result.repoMatches, true);
+  assert.equal(result.verified, true);
 });
 
 test("an owner-only assertion is judged: the wrong owner fails it", async () => {
-  const result = await verifyKeylessBundle(fixtureBundle, { owner: "evil" });
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { owner: "evil" },
+    acceptingVerifier(WORKFLOW_URI),
+  );
   assert.equal(result.repoMatches, false);
   assert.equal(result.verified, false);
   assert.ok(
     result.issues.some((i) => i.includes("is NOT under github.com/evil.")),
     JSON.stringify(result.issues),
   );
+});
+
+test("the identity is the verified signer's, not the certificate the JSON shows", async () => {
+  // The forged bundle of finding 13: the JSON shows acme/core's certificate,
+  // but sigstore verified a signature from someone else's workflow.
+  const attacker = "https://github.com/evil/repo/.github/workflows/x.yml@refs/heads/main";
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { owner: "acme", repo: "core" },
+    acceptingVerifier(attacker),
+  );
+  assert.equal(result.identityUri, attacker);
+  assert.equal(result.repoMatches, false);
+  assert.equal(result.verified, false);
+});
+
+test("a bundle that fails sigstore reports no identity and fails an asserted owner", async () => {
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { owner: "acme" },
+    rejectingVerifier,
+  );
+  assert.equal(result.identityUri, null, "an unverified certificate's claims are not reported");
+  assert.equal(result.repoMatches, false);
+  assert.equal(result.verified, false);
+  assert.ok(result.issues.some((i) => i.includes("Sigstore verification failed")));
+});
+
+test("a bundle carrying both certificate fields is refused, and sigstore is not asked", async () => {
+  const forged = {
+    verificationMaterial: {
+      certificate: { rawBytes: fixture.derB64 },
+      x509CertificateChain: { certificates: [{ rawBytes: fixture.derB64 }] },
+    },
+    dsseEnvelope: { payload: "", payloadType: "application/vnd.in-toto+json", signatures: [] },
+  } as unknown as Bundle;
+  const seen: Policy[] = [];
+  const result = await verifyKeylessBundle(
+    forged,
+    { owner: "acme", repo: "core" },
+    acceptingVerifier(WORKFLOW_URI, seen),
+  );
+  assert.equal(result.verified, false);
+  assert.equal(result.identityUri, null);
+  assert.equal(result.repoMatches, false);
+  assert.equal(seen.length, 0, "an ambiguous bundle never reaches the verifier");
+  assert.ok(
+    result.issues.some((i) => i.includes("certificate, x509CertificateChain")),
+    JSON.stringify(result.issues),
+  );
+});
+
+test("a bundle carrying both a signed envelope and a message signature is refused", async () => {
+  const forged = {
+    ...(fixtureBundle as object),
+    messageSignature: { messageDigest: {}, signature: "" },
+  } as unknown as Bundle;
+  const result = await verifyKeylessBundle(forged, {}, acceptingVerifier(WORKFLOW_URI));
+  assert.equal(result.verified, false);
+  assert.ok(result.issues.some((i) => i.includes("both a dsseEnvelope and a messageSignature")));
+});
+
+test("leafCertificatePem reads the chain first, as sigstore does", () => {
+  const other = Buffer.from("not a certificate").toString("base64");
+  const bundle = {
+    verificationMaterial: {
+      certificate: { rawBytes: other },
+      x509CertificateChain: { certificates: [{ rawBytes: fixture.derB64 }] },
+    },
+  } as unknown as Bundle;
+  assert.ok(leafCertificatePem(bundle)?.includes("BEGIN CERTIFICATE"));
+});
+
+/* -------------------------------------------------------------------------- *
+ * `expectedIdentityUri` is documented as EXACT. Sigstore tests it as an
+ * unanchored regular expression, so a prefix, a wildcard or a longer ref used
+ * to pass.
+ * -------------------------------------------------------------------------- */
+
+test("expectedIdentityUri reaches sigstore as an anchored, escaped pattern", async () => {
+  const seen: Policy[] = [];
+  const expected = "https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main";
+  await verifyKeylessBundle(
+    fixtureBundle,
+    { expectedIdentityUri: expected },
+    acceptingVerifier(expected, seen),
+  );
+  const pattern = new RegExp(seen[0]?.certificateIdentityURI ?? "");
+  assert.ok(pattern.test(expected));
+  assert.ok(!pattern.test(`${expected}-backdoor`), "a longer ref must not match");
+  assert.ok(!pattern.test("https://github.com/acme/core"), "a prefix must not match");
+  assert.ok(
+    !pattern.test(expected.replace("infraweaver.yml", "infraweaverXyml")),
+    "a dot is a dot, not a wildcard",
+  );
+});
+
+test("expectedIdentityUri is compared exactly against the verified signer", async () => {
+  // Even if the verifier let a near-miss through, the tool refuses it.
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { expectedIdentityUri: "https://github.com/acme/core" },
+    acceptingVerifier(WORKFLOW_URI),
+  );
+  assert.equal(result.verified, false);
+  assert.ok(result.issues.some((i) => i.includes("is NOT the expected identity")));
+});
+
+test("an exactly matching expectedIdentityUri verifies", async () => {
+  const result = await verifyKeylessBundle(
+    fixtureBundle,
+    { expectedIdentityUri: WORKFLOW_URI },
+    acceptingVerifier(WORKFLOW_URI),
+  );
+  assert.equal(result.verified, true);
 });
 
 test("sigstore is never imported statically — only the keyless verify loads it", () => {

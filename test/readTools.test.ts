@@ -153,7 +153,7 @@ describe("infraweaver_evidence_export", () => {
     assert.deepEqual(s.summary, { pass: 3, fail: 1, inconclusive: 0 });
     assert.equal(s.bundle, fullBundle);
     // Zero-count verdicts are dropped from the prose, non-zero ones named.
-    assert.match(result.content[0]!.text, /4 controls: 3 pass, 1 fail\), signed/);
+    assert.match(result.content[0]!.text, /4 controls: 3 pass, 1 fail\), carries a signature block \(not checked\)/);
     assert.doesNotMatch(result.content[0]!.text, /inconclusive/);
   });
 

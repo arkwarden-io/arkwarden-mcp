@@ -35,7 +35,11 @@ const outputShape = {
   framework: z.string(),
   generatedAt: z.string().nullable(),
   contentHash: z.string().nullable(),
-  signed: z.boolean(),
+  signed: z
+    .boolean()
+    .describe(
+      "The bundle carries a signature block. NOT checked here: pass the bundle to infraweaver_verify_evidence.",
+    ),
   controlCount: z.number(),
   summary: z.record(z.string(), z.number()),
   bundle: z
@@ -64,10 +68,10 @@ export function registerEvidenceExport(
     {
       title: "infraweaver: compliance evidence export",
       description:
-        "Fetch the immutable, date-stamped, Ed25519-signed compliance evidence bundle for a connected " +
+        "Fetch the immutable, date-stamped compliance evidence bundle, carrying an Ed25519 signature block, for a connected " +
         "repository — per-control pass/fail verdicts mapped to a framework (Cyber Essentials by default). " +
-        "The returned bundle is self-verifying; hand it to infraweaver_verify_evidence to confirm its " +
-        "signature offline. Requires INFRAWEAVER_API_TOKEN with the evidence:read scope.",
+        "This tool does not check the signature; hand the bundle to infraweaver_verify_evidence to check it " +
+        "offline (it is only AUTHENTIC when its key matches a pinned infraweaver fingerprint). Requires INFRAWEAVER_API_TOKEN with the evidence:read scope.",
       inputSchema: z.object(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -110,7 +114,9 @@ export function registerEvidenceExport(
           .map(([verdict, n]) => `${n} ${verdict}`)
           .join(", ") || "no controls";
       const text = `${owner}/${repo} — ${structured.framework} evidence (${structured.controlCount} controls: ${verdicts})${
-        structured.signed ? ", signed" : ", unsigned"
+        structured.signed
+          ? ", carries a signature block (not checked)"
+          : ", unsigned"
       }.`;
 
       return ok(text, structured);

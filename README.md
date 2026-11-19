@@ -1,6 +1,6 @@
 # infraweaver-mcp
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [infraweaver Cloud](https://infraweaver.dev) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [infraweaver Cloud](https://infraweaver.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
 > This is the **Cloud** MCP server: it reads posture infraweaver already recorded in your account. It is complementary to the engine's local `infraweaver mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did infraweaver find, and is it compliant?"*; use `infraweaver mcp` to *scan/validate/plan* right now.
 
@@ -32,7 +32,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `INFRAWEAVER_API_URL` | `https://infraweaver.dev` | Your Cloud base URL, no trailing slash (API served under `/api`). |
+| `INFRAWEAVER_API_URL` | `https://infraweaver.io` | Your Cloud base URL, no trailing slash (API served under `/api`). |
 | `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token. Optional at boot; required per-call for authenticated tools. |
 | `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). |
 | `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
@@ -81,7 +81,7 @@ Then ask your agent things like:
 - *"List the critical and high findings for `acme/platform-core`."* → `infraweaver_findings`
 - *"Export the Cyber Essentials evidence and verify it offline."* → `infraweaver_evidence_export` → `infraweaver_verify_evidence`
 
-> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once infraweaver Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true`; with no pin at all it returns `provenanceConfirmed: null` and flags the gap. The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as infraweaver provenance. `pinSource` always says which pin matched.
+> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **infraweaver's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once infraweaver Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true` and `verified: true`; with no pin at all it returns `provenanceConfirmed: null` and `verified: false` (a self-signed bundle is only `integrityVerified: true`) and flags the gap. A bundle whose `fingerprint_sha256` claim is not the fingerprint of its own embedded key fails outright, and the `fingerprintSha256` the tool reports is always the one derived from the key (`claimedFingerprintSha256` echoes the claim). The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as infraweaver provenance. `pinSource` always says which pin matched.
 >
 > **Where the fingerprint comes from.** infraweaver Cloud serves its current evidence signing key at `/.well-known/infraweaver-evidence-keys.json` on the Cloud origin — each entry's `fingerprint_sha256` is the value to pin in `INFRAWEAVER_EVIDENCE_FINGERPRINTS`. Fetch it yourself over HTTPS from the origin you trust; this server never fetches pins.
 >
@@ -155,20 +155,33 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
 - On each push to `main`, the `release-please` workflow maintains a **release PR**
   that bumps the version and updates `CHANGELOG.md`.
 - Merging that PR cuts a GitHub release + git tag, which triggers the guarded
-  **publish** job (`npm publish --provenance --access public`).
+  **publish** job: `npm ci`, `npm run build`, `npm test`, then
+  `npm publish --access public`.
 
-Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret. The
-package on npmjs.com must have this repository's `release-please.yml` workflow
-configured as its trusted publisher, and the repo must be **public** (npm
-provenance uses the workflow's OIDC identity via `id-token: write`). The very
-first `0.1.0` publish is done manually (`npm publish --access public`) since a
-trusted publisher is configured on an existing package's settings page.
+Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and no
+`NODE_AUTH_TOKEN`. The publish job holds `id-token: write`, and npm exchanges the
+GitHub OIDC id-token for a short-lived registry credential via the trusted
+publisher configured on npmjs.com, which must name this repository's
+`release-please.yml` workflow. There is deliberately **no `--provenance`** flag:
+npm cannot generate provenance from a private repository, and asking for it fails
+the publish. Once the repository is public, trusted publishing attaches
+provenance on its own, with no flag needed.
+
+Two trusted-publishing facts that outlive any single release:
+
+- **The first publish of a new package name is manual.** A trusted publisher is
+  configured on an existing package's settings page, so the name must exist
+  first — `0.1.0` was published by hand (`npm publish --access public`).
+- **The trusted-publisher config is per package name.** Renaming the package
+  needs a fresh manual first publish and a new trusted-publisher config, and the
+  old name cannot be taken back cleanly: `npm unpublish` is only allowed within
+  72 hours of publishing.
 
 ## Security model
 
 - Almost entirely read-only. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
 - The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built.
-- `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`verified`) from **authenticity** (`provenanceConfirmed`) — a self-signed bundle can never read as authentic without a pinned fingerprint.
+- `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
 - The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
 - The HTTP transport binds loopback by default and **refuses to boot** on a non-loopback interface without a bearer token (`INFRAWEAVER_MCP_AUTH_TOKEN`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
 

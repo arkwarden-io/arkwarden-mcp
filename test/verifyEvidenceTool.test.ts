@@ -157,6 +157,8 @@ test("a key matching ONLY the caller's expectedFingerprint is not reported as AU
   assert.match(text, /NOT a published infraweaver pin/);
   assert.equal(result.structuredContent?.pinSource, "caller");
   assert.equal(result.structuredContent?.provenanceConfirmed, false);
+  assert.equal(result.structuredContent?.verified, false);
+  assert.equal(result.structuredContent?.integrityVerified, true);
   // Integrity still holds; only the authenticity claim is withheld.
   assert.equal(result.structuredContent?.signatureValid, true);
 });
@@ -175,6 +177,7 @@ test("a key matching an operator (env) pin is AUTHENTIC, and says which pin matc
   assert.match(result.content[0]?.text ?? "", /^AUTHENTIC/);
   assert.equal(result.structuredContent?.pinSource, "env");
   assert.equal(result.structuredContent?.provenanceConfirmed, true);
+  assert.equal(result.structuredContent?.verified, true);
 });
 
 test("no pin at all leaves pinSource null and provenance unconfirmed", async () => {
@@ -182,6 +185,9 @@ test("no pin at all leaves pinSource null and provenance unconfirmed", async () 
   const result = await setup().run({ bundle });
   assert.equal(result.structuredContent?.pinSource, null);
   assert.equal(result.structuredContent?.provenanceConfirmed, null);
+  // Anyone could have signed it with their own key, so the boolean says no.
+  assert.equal(result.structuredContent?.verified, false);
+  assert.equal(result.structuredContent?.integrityVerified, true);
   assert.match(result.content[0]?.text ?? "", /^SIGNED, PROVENANCE UNCONFIRMED/);
 });
 
@@ -224,4 +230,20 @@ test("rewriting key_id and signed_at changes neither integrity nor provenance", 
   const surfaced = after?.signature as Record<string, unknown>;
   assert.equal(surfaced.keyId, "some-other-key");
   assert.equal(surfaced.signedAt, "1999-01-01T00:00:00.000Z");
+});
+
+test("a bundle claiming another key's fingerprint FAILS and reports the derived fingerprint", async () => {
+  const genuine = signedBundle();
+  const forged = signedBundle();
+  const sig = forged.bundle.signature as Record<string, unknown>;
+  sig.fingerprint_sha256 = genuine.fingerprint;
+
+  const result = await setup().run({ bundle: forged.bundle, expectedFingerprint: genuine.fingerprint });
+  const text = result.content[0]?.text ?? "";
+  assert.match(text, /^FAILED — the bundle's fingerprint claim is not the fingerprint of its embedded key/);
+  assert.equal(result.structuredContent?.verified, false);
+  assert.equal(result.structuredContent?.integrityVerified, false);
+  const surfaced = result.structuredContent?.signature as Record<string, unknown>;
+  assert.equal(surfaced.fingerprintSha256, forged.fingerprint);
+  assert.equal(surfaced.claimedFingerprintSha256, genuine.fingerprint);
 });

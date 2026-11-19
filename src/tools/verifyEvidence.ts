@@ -34,7 +34,12 @@ const outputShape = {
   verified: z
     .boolean()
     .describe(
-      "Hash intact AND a valid signature is present — false for unsigned bundles (see hashMatches). NOT proof of authenticity (see provenanceConfirmed).",
+      "Authentic and intact: integrityVerified AND provenanceConfirmed is true (the key matches a built-in or operator-configured infraweaver pin). False for a bundle anyone could have signed with their own key, for unsigned bundles, and when the only match is the per-call expectedFingerprint.",
+    ),
+  integrityVerified: z
+    .boolean()
+    .describe(
+      "Hash intact, a valid signature from the embedded key, and the bundle's fingerprint claim is that key's own. Says nothing about WHO signed: a self-signed bundle is integrityVerified but not verified.",
     ),
   hashMatches: z.boolean(),
   signatureValid: z.boolean().nullable(),
@@ -65,7 +70,16 @@ const outputShape = {
         .describe(
           "signed_at as the bundle states it — UNSIGNED metadata: it can be rewritten without breaking the signature, so it is not an authenticated signing time.",
         ),
-      fingerprintSha256: z.string(),
+      fingerprintSha256: z
+        .string()
+        .describe(
+          "The fingerprint DERIVED from the embedded key (sha256 of its SPKI DER) — compare this one to infraweaver's published key.",
+        ),
+      claimedFingerprintSha256: z
+        .string()
+        .describe(
+          "signature.fingerprint_sha256 as the bundle states it — UNSIGNED metadata a forger can set to any value; never compare it to a pin.",
+        ),
       fingerprintMatches: z.boolean(),
     })
     .nullable(),
@@ -158,7 +172,8 @@ export function registerVerifyEvidence(server: McpServer): void {
         "built-in infraweaver pin or one the operator set in INFRAWEAVER_EVIDENCE_FINGERPRINTS. " +
         "expectedFingerprint checks the key against a fingerprint YOU supply; a match on it alone is " +
         "reported as such (pinSource \"caller\"), never as infraweaver provenance. " +
-        "Treat `verified` as integrity, `provenanceConfirmed` as authenticity. " +
+        "`verified` is true only for an AUTHENTIC bundle (intact AND the key matches a pin); `integrityVerified` is intact-but-unattributed, " +
+        "which is all a self-signed bundle can reach. A bundle whose fingerprint claim is not its key's own never verifies. " +
         "SCOPE: this handles bundles from infraweaver_evidence_export / the Cloud, whose signature is EMBEDDED " +
         "and covers the content_hash string. A bundle from the infraweaver ENGINE (the GitHub Action / CLI) is " +
         "signed under a different scheme — a DETACHED .sig over the file's exact bytes — and cannot be verified " +
@@ -213,13 +228,15 @@ export function registerVerifyEvidence(server: McpServer): void {
             ? "FAILED — signature invalid."
             : result.signatureValid === null
               ? "INTACT (UNSIGNED) — hash matches, but there is no signature (no non-repudiation)."
-              : callerOnly
-                ? "MATCHES THE SUPPLIED FINGERPRINT — hash intact, signature valid, and the key matches the expectedFingerprint the caller supplied. That is NOT a published infraweaver pin: whether it is infraweaver's key depends entirely on where that fingerprint came from, so provenanceConfirmed stays false."
-                : result.provenanceConfirmed === true
-                  ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned infraweaver key."
-                  : result.provenanceConfirmed === false
-                    ? "UNTRUSTED — signature is valid but the key is NOT a pinned infraweaver key."
-                    : "SIGNED, PROVENANCE UNCONFIRMED — hash intact and signature valid against its own embedded key; authenticity NOT proven (no pinned fingerprint).";
+              : result.signature?.fingerprintMatches === false
+                ? "FAILED — the bundle's fingerprint claim is not the fingerprint of its embedded key, so it is forged or corrupt. The fingerprint reported here is derived from the key."
+                : callerOnly
+                  ? "MATCHES THE SUPPLIED FINGERPRINT — hash intact, signature valid, and the key matches the expectedFingerprint the caller supplied. That is NOT a published infraweaver pin: whether it is infraweaver's key depends entirely on where that fingerprint came from, so provenanceConfirmed stays false."
+                  : result.provenanceConfirmed === true
+                    ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned infraweaver key."
+                    : result.provenanceConfirmed === false
+                      ? "UNTRUSTED — signature is valid but the key is NOT a pinned infraweaver key."
+                      : "SIGNED, PROVENANCE UNCONFIRMED — hash intact and signature valid against its own embedded key, so `verified` is false: anyone could have produced this bundle, and authenticity is NOT proven (no pinned fingerprint).";
         const detail =
           result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
         // The values are deliberately not quoted: they are forger-controlled.
@@ -229,7 +246,7 @@ export function registerVerifyEvidence(server: McpServer): void {
 
         return ok(`${verdict}${detail}${metadataNote}${detachedSignatureNote(parsed)}`, {
           ...result,
-          ...(callerOnly ? { provenanceConfirmed: false } : {}),
+          ...(callerOnly ? { provenanceConfirmed: false, verified: false } : {}),
           pinSource,
         });
       },

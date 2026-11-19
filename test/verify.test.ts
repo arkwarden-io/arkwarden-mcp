@@ -104,6 +104,7 @@ test("a pinned default fingerprint confirms provenance without any caller input"
   const result = verifyEvidenceBundle(bundle, {
     pinnedFingerprints: [fingerprintOf(bundle)],
   });
+  assert.equal(result.integrityVerified, true);
   assert.equal(result.provenanceConfirmed, true);
   assert.equal(result.verified, true);
 });
@@ -123,7 +124,9 @@ test("computeContentHash ignores content_hash and signature fields", () => {
 
 test("a genuine signed bundle is integrity-valid but provenance-unconfirmed without a pin", () => {
   const result = verifyEvidenceBundle(buildSignedBundle());
-  assert.equal(result.verified, true);
+  // Anyone could have produced it, so it is intact but NOT verified.
+  assert.equal(result.integrityVerified, true);
+  assert.equal(result.verified, false);
   assert.equal(result.hashMatches, true);
   assert.equal(result.signatureValid, true);
   assert.equal(result.signature?.fingerprintMatches, true);
@@ -150,6 +153,7 @@ test("a valid signature from an UNPINNED key is untrusted, not verified", () => 
   });
   assert.equal(result.signatureValid, true); // self-consistent…
   assert.equal(result.provenanceConfirmed, false); // …but not infraweaver's key
+  assert.equal(result.integrityVerified, false);
   assert.equal(result.verified, false); // so NOT verified
   assert.ok(result.issues.some((i) => /NOT in the pinned set/i.test(i)));
 });
@@ -223,4 +227,39 @@ test("a non-Ed25519 key labelled ed25519 is refused, even with a signature valid
     result.issues.some((i) => /rsa key, but the bundle claims ed25519/.test(i)),
     JSON.stringify(result.issues),
   );
+});
+
+test("a self-signed bundle with no pin is not verified, only integrity-verified", () => {
+  const result = verifyEvidenceBundle(buildSignedBundle());
+  assert.equal(result.signatureValid, true);
+  assert.equal(result.provenanceConfirmed, null);
+  assert.equal(result.integrityVerified, true);
+  assert.equal(result.verified, false);
+});
+
+test("a claimed fingerprint that is not the key's own fails verification and is not reported as the key's", () => {
+  // A forger signs with a fresh key but claims infraweaver's genuine fingerprint,
+  // so anyone comparing the reported field with the published value would be fooled.
+  const genuine = fingerprintOf(buildSignedBundle());
+  const forged = buildSignedBundle();
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  forged.signature.public_key = publicKey
+    .export({ type: "spki", format: "pem" })
+    .toString();
+  forged.signature.signature = edSign(
+    null,
+    Buffer.from(forged.content_hash),
+    privateKey,
+  ).toString("base64");
+  forged.signature.fingerprint_sha256 = genuine;
+
+  const result = verifyEvidenceBundle(forged, { pinnedFingerprints: [genuine] });
+  assert.equal(result.signatureValid, true);
+  assert.equal(result.signature?.fingerprintMatches, false);
+  assert.notEqual(result.signature?.fingerprintSha256, genuine);
+  assert.equal(result.signature?.fingerprintSha256, fingerprintOf(forged));
+  assert.equal(result.signature?.claimedFingerprintSha256, genuine);
+  assert.equal(result.integrityVerified, false);
+  assert.equal(result.verified, false);
+  assert.ok(result.issues.some((i) => /does not match the embedded public_key/.test(i)));
 });

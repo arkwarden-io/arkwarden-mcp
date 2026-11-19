@@ -72,7 +72,10 @@ export interface KeylessVerifyResult {
 }
 
 /** Pull the leaf signing certificate (PEM) out of a serialized Sigstore bundle,
- *  handling both the single-certificate and certificate-chain encodings. */
+ *  handling both the single-certificate and certificate-chain encodings. When
+ *  both are present it reads the chain first, the way sigstore does, so the two
+ *  parsers can never disagree about which certificate is the signer's (a bundle
+ *  that carries both is refused outright by {@link ambiguousBundleReason}). */
 export function leafCertificatePem(bundle: Bundle): string | null {
   const material = (
     bundle as { verificationMaterial?: Record<string, unknown> }
@@ -85,22 +88,10 @@ export function leafCertificatePem(bundle: Bundle): string | null {
       | { certificates?: Array<{ rawBytes?: string }> }
       | undefined
   )?.certificates?.[0]?.rawBytes;
-  const rawBytes = single ?? chain;
+  const rawBytes = chain ?? single;
   if (!rawBytes) return null;
   const der = Buffer.from(rawBytes, "base64");
   return new X509Certificate(der).toString();
-}
-
-/** The URI-type SAN of a signing cert (the workflow identity). node's
- *  `subjectAltName` is a comma-joined list like `URI:https://github.com/...`. */
-export function certificateSanUri(pem: string): string | null {
-  const san = new X509Certificate(pem).subjectAltName;
-  if (!san) return null;
-  for (const entry of san.split(",")) {
-    const trimmed = entry.trim();
-    if (trimmed.startsWith("URI:")) return trimmed.slice("URI:".length);
-  }
-  return null;
 }
 
 /** Does a workflow-identity SAN belong to `{owner}/{repo}`? GitHub encodes it as
@@ -122,6 +113,42 @@ export function sanBelongsToRepo(
 export function sanBelongsToOwner(uri: string, owner: string): boolean {
   const prefix = `https://github.com/${owner}/`.toLowerCase();
   return uri.toLowerCase().startsWith(prefix);
+}
+
+/** Why a bundle is ambiguous about who signed it or what it signed, or null when
+ *  it is not. Sigstore picks ONE signer and ONE payload when a bundle offers
+ *  several, and prefers a different one than a naive reader would; trusting the
+ *  tool's reading of one field and sigstore's check of another is how a bundle
+ *  signed by an attacker can be shown with a victim's certificate. A genuine
+ *  keyless bundle carries exactly one of each, so refusing the rest costs nothing. */
+function ambiguousBundleReason(bundle: Bundle): string | null {
+  const record = bundle as {
+    verificationMaterial?: Record<string, unknown>;
+    dsseEnvelope?: unknown;
+    messageSignature?: unknown;
+  };
+  const material = record.verificationMaterial ?? {};
+  const signers = ["certificate", "x509CertificateChain", "publicKey"].filter(
+    (field) => material[field] !== undefined && material[field] !== null,
+  );
+  if (signers.length > 1) {
+    return `The bundle names its signer more than once (${signers.join(", ")}); a genuine keyless bundle carries exactly one, and readers disagree about which one counts.`;
+  }
+  if (
+    record.dsseEnvelope !== undefined &&
+    record.dsseEnvelope !== null &&
+    record.messageSignature !== undefined &&
+    record.messageSignature !== null
+  ) {
+    return "The bundle carries both a dsseEnvelope and a messageSignature; a genuine keyless attestation carries only the envelope, and readers disagree about which one is signed.";
+  }
+  return null;
+}
+
+/** An anchored, fully escaped pattern that matches exactly `value`: sigstore
+ *  tests the identity policy as an unanchored regular expression. */
+function exactIdentityPattern(value: string): string {
+  return `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
 }
 
 /** The in-toto Statement carried in the bundle's DSSE envelope payload (base64). */
@@ -146,10 +173,20 @@ export interface KeylessVerifyOptions {
    *  when `repo` is given too (SAN prefix check). `repo` alone asserts nothing. */
   owner?: string;
   repo?: string;
-  /** Assert an EXACT signing identity (the full cert SAN URI). Stricter than the
-   *  repo check; use when you know the exact workflow + ref. */
+  /** Assert an EXACT signing identity (the full cert SAN URI), matched as a
+   *  literal string, never as a pattern. Stricter than the repo check; use when
+   *  you know the exact workflow + ref. */
   expectedIdentityUri?: string;
 }
+
+type SignaturePolicy = {
+  certificateIssuer: string;
+  certificateIdentityURI?: string;
+};
+type SignatureVerifier = (
+  bundle: Bundle,
+  policy: SignaturePolicy,
+) => Promise<{ identity?: { subjectAlternativeName?: string } }>;
 
 /**
  * Verify a keyless attestation bundle. Performs the live Sigstore verification
@@ -160,29 +197,12 @@ export interface KeylessVerifyOptions {
 export async function verifyKeylessBundle(
   bundle: Bundle,
   options: KeylessVerifyOptions = {},
+  // Sigstore's own verifier by default; injectable so the verdict logic runs
+  // in tests without the TUF trust root.
+  verifySignature?: SignatureVerifier,
 ): Promise<KeylessVerifyResult> {
   const issues: string[] = [];
 
-  // `new X509Certificate(...)` throws on bytes that are not a certificate, and
-  // both helpers construct one. Unwrapped, a bundle carrying garbage in its
-  // verificationMaterial threw straight out of here — so the tool answered "the
-  // tool failed unexpectedly" for a bundle whose certificate is simply
-  // unparseable. That is a verdict, not a crash: refusing to trust a malformed
-  // bundle IS the verifier working, and it is the one answer this tool exists to
-  // give. `verified` stays false either way; the difference is whether the
-  // reader learns why.
-  let pem: string | null = null;
-  let identityUri: string | null = null;
-  try {
-    pem = leafCertificatePem(bundle);
-    identityUri = pem ? certificateSanUri(pem) : null;
-  } catch (error) {
-    issues.push(
-      `The bundle's signing certificate could not be parsed: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
   const statement = inTotoStatementOf(bundle);
   const attestedDigest = statement?.subject?.[0]?.digest?.sha256 ?? null;
   const predicateType = statement?.predicateType ?? null;
@@ -204,47 +224,105 @@ export async function verifyKeylessBundle(
     }
   }
 
-  // An owner on its own is still an assertion: skipping it would let ANY
-  // GitHub workflow pass for a caller who asked "was this signed by acme?".
-  let repoMatches: boolean | null = null;
-  if (options.owner && options.repo) {
-    repoMatches =
-      identityUri !== null &&
-      sanBelongsToRepo(identityUri, options.owner, options.repo);
-    if (!repoMatches) {
-      issues.push(
-        `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}/${options.repo}.`,
-      );
-    }
-  } else if (options.owner) {
-    repoMatches =
-      identityUri !== null && sanBelongsToOwner(identityUri, options.owner);
-    if (!repoMatches) {
-      issues.push(
-        `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}.`,
-      );
-    }
+  const refuse = (): KeylessVerifyResult => ({
+    verified: false,
+    issuer: null,
+    identityUri: null,
+    repoMatches: options.owner ? false : null,
+    digestMatches,
+    attestedDigest,
+    artifactDigest,
+    predicateType,
+    issues,
+  });
+
+  // A bundle that offers more than one signer or payload is refused before any
+  // identity is read: sigstore and a second reader would pick different ones.
+  const ambiguity = ambiguousBundleReason(bundle);
+  if (ambiguity) {
+    issues.push(ambiguity);
+    return refuse();
   }
 
-  const sigstore = await loadSigstore();
-  let signatureValid = false;
+  // `new X509Certificate(...)` throws on bytes that are not a certificate. A
+  // bundle carrying garbage in its verificationMaterial is a verdict, not a
+  // crash: refusing to trust a malformed bundle IS the verifier working, and it
+  // is the one answer this tool exists to give. The certificate is parsed only
+  // to say why; the identity the verdict rests on comes from sigstore below.
   try {
-    await sigstore.verify(bundle, {
+    leafCertificatePem(bundle);
+  } catch (error) {
+    issues.push(
+      `The bundle's signing certificate could not be parsed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+
+  // The signer is whatever sigstore verified, not what this tool read from the
+  // JSON, so a second certificate field cannot swap the identity reported.
+  let signatureValid = false;
+  let identityUri: string | null = null;
+  try {
+    const verifyWith =
+      verifySignature ??
+      (async (b: Bundle, policy: SignaturePolicy) =>
+        (await loadSigstore()).verify(b, policy));
+    const signer = await verifyWith(bundle, {
       certificateIssuer: GITHUB_ACTIONS_OIDC_ISSUER,
+      // Sigstore tests this as an unanchored regular expression: anchor and
+      // escape it so "exact" means exact, then compare the verified SAN again.
       ...(options.expectedIdentityUri
-        ? { certificateIdentityURI: options.expectedIdentityUri }
+        ? {
+            certificateIdentityURI: exactIdentityPattern(
+              options.expectedIdentityUri,
+            ),
+          }
         : {}),
     });
     signatureValid = true;
+    identityUri = signer.identity?.subjectAlternativeName ?? null;
   } catch (error) {
+    if (error instanceof KeylessUnavailableError) throw error;
     issues.push(
       `Sigstore verification failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 
+  let identityMatches = true;
+  if (signatureValid && options.expectedIdentityUri) {
+    identityMatches = identityUri === options.expectedIdentityUri;
+    if (!identityMatches) {
+      issues.push(
+        `The signing workflow identity (${identityUri ?? "none"}) is NOT the expected identity.`,
+      );
+    }
+  }
+
+  // An owner on its own is still an assertion: skipping it would let ANY
+  // GitHub workflow pass for a caller who asked "was this signed by acme?".
+  // It is judged on the verified signer only; with no verified signer the
+  // assertion cannot hold.
+  let repoMatches: boolean | null = null;
+  if (options.owner) {
+    repoMatches =
+      identityUri !== null &&
+      (options.repo
+        ? sanBelongsToRepo(identityUri, options.owner, options.repo)
+        : sanBelongsToOwner(identityUri, options.owner));
+    if (!repoMatches && signatureValid) {
+      issues.push(
+        `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}${options.repo ? `/${options.repo}` : ""}.`,
+      );
+    }
+  }
+
   // `verified` requires the cryptographic proof AND every requested assertion.
   const verified =
-    signatureValid && digestMatches !== false && repoMatches !== false;
+    signatureValid &&
+    identityMatches &&
+    digestMatches !== false &&
+    repoMatches !== false;
 
   return {
     verified,

@@ -9,8 +9,8 @@
  */
 
 // infraweaver Cloud is served from the main domain; the API lives under /api.
-// This matches the engine's own DEFAULT_API_URL (infraweaver/src/utils/cloudFetchCore.ts).
-export const DEFAULT_API_URL = "https://infraweaver.dev";
+// This matches the engine's own DEFAULT_API_URL (infraweaver-action/src/brand.ts).
+export const DEFAULT_API_URL = "https://infraweaver.io";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface Config {

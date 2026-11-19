@@ -4,6 +4,11 @@ This file is maintained by [release-please](https://github.com/googleapis/releas
 from [Conventional Commits](https://www.conventionalcommits.org/). Manual edits above
 the seeded entry below will be preserved.
 
+The 0.1.1 and 0.1.2 sections below were written in the repository this one was
+split from. Neither was ever published to npm: the only version released so far
+is 0.1.0, and the next one is 0.2.0, which removes support for the 2025 protocol
+revision and changes what `verified` means in `infraweaver_verify_evidence`.
+
 ## [0.1.2](https://github.com/infraweaver/infraweaver-mcp/compare/v0.1.1...v0.1.2) (2026-07-10)
 
 ### Features
