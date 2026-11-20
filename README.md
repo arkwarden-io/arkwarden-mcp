@@ -37,14 +37,13 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `INFRAWEAVER_API_URL` | `https://infraweaver.io` | Your Cloud base URL, no trailing slash (API served under `/api`). https, or http for a loopback host only; no query, fragment or credentials. |
-| `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token. Optional at boot; required per-call for authenticated tools. |
+| `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token for the **stdio** transport. Optional at boot; required per-call for authenticated tools. **Ignored by the HTTP transport**, where each client sends its own token (see below). |
 | `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
 | `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
 | `INFRAWEAVER_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
 | `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `infraweaver_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
 | `PORT` | `3010` | HTTP transport only. |
-| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` (at least 32 characters) **and** `INFRAWEAVER_MCP_ALLOWED_ORIGINS` are **required** (the server refuses to boot without them). |
-| `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. The check runs before the request body is read, so an unauthenticated caller costs no memory. `/healthz` stays open and reports only that the process is up. |
+| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_ALLOWED_ORIGINS` is **required** (the server refuses to boot without it). |
 | `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
 | `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off on loopback)* | HTTP transport CORS origin allow-list (browser clients), as comma-separated full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. **Required** for a non-loopback bind: the server refuses to boot without it. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
@@ -112,18 +111,26 @@ It binds **loopback only** by default, ships with DNS-rebinding protection on by
 
 The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
-To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`, a bearer token **and** an origin allow-list — the server refuses to boot exposed-without-auth (`/mcp` proxies infraweaver Cloud under this server's single org token) and refuses to boot exposed without naming which origins may call it:
+**Each client sends its own infraweaver token.** In hosted mode the bearer on every `/mcp` request is the caller's own `iwvr_…` token, and the server forwards *that* token to infraweaver Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer iwvr_…` header, or one that is not shaped like an infraweaver token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud. Two clients with different tokens get their own Cloud calls and their own cached answers; the Cloud's scopes and plan limits apply to each caller as they would anywhere else. `/healthz` stays open and reports only that the process is up.
+
+```jsonc
+// An HTTP-capable MCP client's configuration: the token is the caller's own.
+{ "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer iwvr_your_token" } }
+```
+
+To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0` **and** an origin allow-list — the server refuses to boot exposed without naming which origins may call it. Put TLS in front of it: the token travels in a header.
 
 ```bash
 INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0 \
-INFRAWEAVER_MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
 INFRAWEAVER_MCP_ALLOWED_ORIGINS=https://ide.example.com \
   npm run start:http
 ```
 
-Clients then send `Authorization: Bearer <token>` on every `/mcp` request.
+Tokens are never logged, never put in an error or a tool result, and the findings cache is keyed by a hash of the caller's token and the Cloud's address, so one caller never reads another's answer.
 
-**Migrating:** a non-loopback deployment that did not set `INFRAWEAVER_MCP_ALLOWED_ORIGINS` now fails at boot with an error naming it. Set it to the origins your browser clients use; loopback binds are unchanged. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer; the bearer token is the minimum bar.)
+The **stdio** transport is unchanged: it keeps using `INFRAWEAVER_API_TOKEN` from its environment.
+
+**Breaking, hosted mode only:** `INFRAWEAVER_MCP_AUTH_TOKEN` is retired. Before, a shared bearer gated `/mcp` and every caller was served under the server's one `INFRAWEAVER_API_TOKEN`; now neither is used (the server logs a warning if either is still set) and each client must send its own token. Remove `INFRAWEAVER_MCP_AUTH_TOKEN` from your deployment and point clients at their own `iwvr_…` tokens. A non-loopback deployment that did not set `INFRAWEAVER_MCP_ALLOWED_ORIGINS` still fails at boot with an error naming it. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer.)
 
 ## Develop & test
 
@@ -146,7 +153,7 @@ Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any 
 ## Troubleshooting
 
 - **"No INFRAWEAVER_API_TOKEN configured"** — the token-free tools still work; set the token for the rest.
-- **401 Unauthorized** — token is missing/expired/revoked. Mint a fresh one.
+- **401 Unauthorized** — token is missing/expired/revoked. Mint a fresh one. On the HTTP transport a `401` from `/mcp` itself means the request carried no `Authorization: Bearer iwvr_…` header (or one not shaped like a token); send your own token.
 - **402 Payment required** — a private repo (or a non-starter compliance framework) needs a paid plan.
 - **404 Not found** — the repo isn't connected to this org yet, or hasn't reported a run.
 - **"no public report" from `infraweaver_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
@@ -191,7 +198,7 @@ Two trusted-publishing facts that outlive any single release:
 - The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built.
 - `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
 - The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
-- The HTTP transport binds loopback by default and **refuses to boot** on a non-loopback interface without a bearer token (`INFRAWEAVER_MCP_AUTH_TOKEN`) or an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
+- The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is validated for shape and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
 
 ## License
 

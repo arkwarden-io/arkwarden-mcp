@@ -5,12 +5,14 @@
  * its options from the environment, refuses an unsafe bind, and listens.
  *
  * Security posture:
+ *   - Every /mcp request must carry the caller's OWN infraweaver token as the
+ *     bearer, and that token is what the Cloud is asked with. The server holds no
+ *     token of its own (INFRAWEAVER_API_TOKEN is ignored here, and so is the retired
+ *     INFRAWEAVER_MCP_AUTH_TOKEN), so there is no shared identity to fall back on and
+ *     a request without one is refused 401.
  *   - Binds 127.0.0.1 by default. Exposing it (INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0)
- *     REQUIRES a bearer token (INFRAWEAVER_MCP_AUTH_TOKEN) — /mcp is a proxy to
- *     infraweaver Cloud under this server's single org token, so an unauthenticated
- *     non-loopback bind is an open proxy. The server refuses to boot in that state.
- *     It also refuses to boot off loopback without an origin allow-list
- *     (INFRAWEAVER_MCP_ALLOWED_ORIGINS), so an exposed server names who may call it.
+ *     REQUIRES an origin allow-list (INFRAWEAVER_MCP_ALLOWED_ORIGINS), so an exposed
+ *     server names who may call it; the server refuses to boot without one.
  *   - DNS-rebinding protection (Host allow-list) is ON by default so a
  *     malicious web page can't drive a localhost server via a rebound DNS name.
  *     Off loopback, INFRAWEAVER_MCP_ALLOWED_HOSTS names the hosts clients dial.
@@ -32,9 +34,6 @@ const PORT = parsePositiveInt(process.env.PORT, 3010, "PORT");
 /** Interface to bind. Loopback by default; opt into 0.0.0.0 for hosting. */
 const BIND_ADDRESS =
   process.env.INFRAWEAVER_MCP_BIND_ADDRESS?.trim() || "127.0.0.1";
-/** Bearer token gating /mcp. Required for a non-loopback bind; optional (extra
- * hardening) on loopback. */
-const AUTH_TOKEN = process.env.INFRAWEAVER_MCP_AUTH_TOKEN?.trim() || null;
 
 function csv(raw: string | undefined): string[] {
   return (raw ?? "")
@@ -46,9 +45,17 @@ function csv(raw: string | undefined): string[] {
 const allowedHosts = csv(process.env.INFRAWEAVER_MCP_ALLOWED_HOSTS);
 const allowedOrigins = csv(process.env.INFRAWEAVER_MCP_ALLOWED_ORIGINS);
 
-// Fail fast rather than silently serving an open proxy to the network.
+// A token configured on the server is never used here; say so rather than let an
+// operator believe it is. Only the variable NAMES are logged.
+for (const name of ["INFRAWEAVER_API_TOKEN", "INFRAWEAVER_MCP_AUTH_TOKEN"]) {
+  if (process.env[name]?.trim()) {
+    logger.warn(`${name} is ignored by the HTTP transport: each client sends its own token`);
+  }
+}
+
+// Fail fast rather than silently exposing the server to the network.
 try {
-  assertBindIsSafe(BIND_ADDRESS, AUTH_TOKEN, allowedOrigins);
+  assertBindIsSafe(BIND_ADDRESS, allowedOrigins);
 } catch (err) {
   logger.error("unsafe HTTP transport configuration", {
     error: err instanceof Error ? err.message : String(err),
@@ -65,7 +72,6 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
   createHttpApp({
     config,
     host: BIND_ADDRESS,
-    authToken: AUTH_TOKEN,
     allowedHosts,
     allowedOrigins,
     maxInflight: MAX_INFLIGHT,
@@ -77,11 +83,8 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     url: `http://${BIND_ADDRESS}:${PORT}/mcp`,
     bind: BIND_ADDRESS,
     protocol: "2026-07-28",
-    auth: AUTH_TOKEN
-      ? "bearer required"
-      : `disabled (loopback: ${isLoopbackBind(BIND_ADDRESS)})`,
+    auth: "each client's own infraweaver token as the bearer",
     apiUrl: config.apiUrl,
-    authenticated: config.apiToken !== null,
     allowedHosts:
       allowedHosts.length > 0
         ? allowedHosts

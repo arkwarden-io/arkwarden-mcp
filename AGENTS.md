@@ -70,23 +70,36 @@ read-only; a second write path is a design decision, not an implementation detai
 
 ## The HTTP transport fails closed — keep it that way
 
-`src/httpSecurity.ts` holds the three predicates and `test/httpSecurity.test.ts` pins them.
+`src/httpSecurity.ts` holds the access-control predicates (loopback, bind safety, bearer token
+extraction) and `test/httpSecurity.test.ts` pins them.
 `src/httpApp.ts` builds the Express app from explicit options (`http.ts` only resolves those
 from the environment and listens): `createMcpExpressApp` owns Host/Origin validation and the
 JSON body, `createMcpHandler` owns the endpoint (every verb, per-request server, legacy
 refusal), and the bearer gate, CORS response headers and in-flight cap are ours as plain
 middleware. `test/httpApp.test.ts` drives it on a real loopback socket with the v2 `Client` —
-bearer gate, forged Host, in-flight cap, CORS, a `tools/list` naming every tool, and the
-explicit refusal of a 2025-era `initialize`. Keep the app free of `process.env` so that test
+bearer gate, forged Host, in-flight cap, CORS, a `tools/list` naming every tool, the
+explicit refusal of a 2025-era `initialize`, and two clients with different tokens against a
+stand-in Cloud. Keep the app free of `process.env` so that test
 stays possible. `npm run test:coverage` is the suite with coverage floors. It runs under c8
 `--all`, so a file no test loads counts as 0% rather than vanishing from the total — that is
 why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 
+- **Hosted mode has no token of its own.** The bearer on every `/mcp` request is the caller's
+  OWN `iwvr_…` token (`bearerToken`: Bearer scheme + token shape, else 401 before the body is
+  read). The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
+  factory as `ctx.authInfo`, and each request's server is built with `{ ...config, apiToken }`
+  from it. `Config.apiToken` is IGNORED on this transport and there is **no shared-token
+  fallback** — do not add one, and do not read a token from anywhere but the request. Stdio
+  keeps `INFRAWEAVER_API_TOKEN`. There is no `INFRAWEAVER_MCP_AUTH_TOKEN` any more.
+- **A token never leaves the request it came with.** It is not logged (log lines carry only
+  tool, repo, outcome), not put in an error or tool result, and not in a cache key as itself:
+  `infraweaverClient.cacheScope` is a hash of Cloud URL + token, and the findings cache key
+  starts with it, so two callers never share an entry. If you add a cache, key it the same
+  way. `test/httpApp.test.ts` greps stderr, results and refusals for every token with debug
+  logging on; keep that passing.
 - A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
-  `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a
-  warning.
-- A non-loopback bind also **requires** `INFRAWEAVER_MCP_ALLOWED_ORIGINS`; there is no
-  allow-any-origin escape hatch. Loopback needs neither.
+  `INFRAWEAVER_MCP_ALLOWED_ORIGINS`; the server refuses to boot without it, and there is no
+  allow-any-origin escape hatch. Do not soften that to a warning. Loopback needs neither.
 - `INFRAWEAVER_MCP_ALLOWED_HOSTS` is a DNS-rebinding Host allow-list, defaulting to loopback.
 - `/healthz` stays open; `/mcp` does not.
 - The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` is the only thing bounding
