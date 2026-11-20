@@ -150,8 +150,8 @@ Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any 
 Releases are automated with [release-please](https://github.com/googleapis/release-please),
 driven by [Conventional Commits](https://www.conventionalcommits.org/):
 
-- `feat: …` → minor bump · `fix: …` → patch bump · `feat!:` / `BREAKING CHANGE:` →
-  (pre-1.0) minor bump. `chore:`/`test:` are hidden from the changelog.
+- Before 1.0 the config bumps the patch for both: `feat: …` and `fix: …` → patch bump;
+  `feat!:` / `BREAKING CHANGE:` → minor bump. `chore:`/`test:` are hidden from the changelog.
 - On each push to `main`, the `release-please` workflow maintains a **release PR**
   that bumps the version and updates `CHANGELOG.md`.
 - Merging that PR cuts a GitHub release + git tag, which triggers the guarded
