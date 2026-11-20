@@ -11,15 +11,39 @@ import { logger } from "./logger.js";
 
 export const SHUTDOWN_DEADLINE_MS = 5_000;
 
+/** How long `release()` may take before the process exits without it. */
+const RELEASE_DEADLINE_MS = 2_000;
+
+/** Run `release`, but never wait on it longer than `ms`: a release that hangs must not
+ *  hold the process until the platform kills it. Errors are swallowed too, because
+ *  shutdown has nowhere left to report them. */
+async function releaseWithin(release: () => Promise<void>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn("releasing resources did not finish in time; exiting without it", { deadlineMs: ms });
+      resolve();
+    }, ms);
+  });
+  try {
+    await Promise.race([release().catch(() => undefined), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function shutdownGracefully(opts: {
   server: Pick<Server, "close" | "closeIdleConnections" | "closeAllConnections">;
   /** Releases the MCP handler's resources. */
   release: () => Promise<void>;
   signal: string;
   deadlineMs?: number;
+  /** The longest `release()` may take; default {@link RELEASE_DEADLINE_MS}. */
+  releaseDeadlineMs?: number;
   exit?: (code: number) => void;
 }): void {
-  const { server, release, signal, deadlineMs = SHUTDOWN_DEADLINE_MS } = opts;
+  const { server, signal, deadlineMs = SHUTDOWN_DEADLINE_MS, releaseDeadlineMs = RELEASE_DEADLINE_MS } = opts;
+  const release = () => releaseWithin(opts.release, releaseDeadlineMs);
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   logger.info(`received ${signal}, shutting down`);
 

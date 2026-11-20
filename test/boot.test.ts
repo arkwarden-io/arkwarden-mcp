@@ -75,3 +75,18 @@ test("shutdown cuts in-flight requests and exits 1 when they outlast the deadlin
   assert.deepEqual(codes, [1]);
   assert.ok(SHUTDOWN_DEADLINE_MS < 10_000, "inside Docker's 10 s stop grace");
 });
+
+test("shutdown still exits when release() never settles", async () => {
+  const f = fakeServer();
+  const codes: number[] = [];
+  shutdownGracefully({
+    server: f.server,
+    release: () => new Promise<void>(() => {}),
+    signal: "SIGTERM",
+    releaseDeadlineMs: 20,
+    exit: (c) => void codes.push(c),
+  });
+  f.finish();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(codes, [0]);
+});
