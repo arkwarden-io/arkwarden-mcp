@@ -80,6 +80,8 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 - A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
   `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a
   warning.
+- A non-loopback bind also **requires** `INFRAWEAVER_MCP_ALLOWED_ORIGINS`; there is no
+  allow-any-origin escape hatch. Loopback needs neither.
 - `INFRAWEAVER_MCP_ALLOWED_HOSTS` is a DNS-rebinding Host allow-list, defaulting to loopback.
 - `/healthz` stays open; `/mcp` does not.
 - The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` is the only thing bounding

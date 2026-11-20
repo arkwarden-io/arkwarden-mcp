@@ -5,7 +5,7 @@
  * The hosted /mcp endpoint is a proxy to infraweaver Cloud under this server's
  * single org token, shared across every session. If it binds a non-loopback
  * interface, anyone who can reach the port would otherwise get that proxy for
- * free — so a non-loopback bind REQUIRES a bearer token.
+ * free — so a non-loopback bind REQUIRES a bearer token and an origin allow-list.
  */
 
 import { timingSafeEqual } from "node:crypto";
@@ -51,13 +51,16 @@ export function allowedHostname(entry: string): string {
 }
 
 /**
- * Refuse to expose the server without auth. Throws when `bindAddress` is
- * non-loopback and no `authToken` is configured — the one combination that
- * turns /mcp into an open proxy. Returns silently otherwise.
+ * Refuse to expose the server without auth and an origin allow-list. Throws when
+ * `bindAddress` is non-loopback and either no `authToken` is configured — the
+ * combination that turns /mcp into an open proxy — or no `allowedOrigins` are, so
+ * a browser page on any origin could drive an exposed server. Returns silently
+ * otherwise.
  */
 export function assertBindIsSafe(
   bindAddress: string,
   authToken: string | null,
+  allowedOrigins: readonly string[],
 ): void {
   if (isLoopbackBind(bindAddress)) return;
   if (authToken && authToken.length < MIN_EXPOSED_TOKEN_LENGTH) {
@@ -72,6 +75,13 @@ export function assertBindIsSafe(
       `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
         "INFRAWEAVER_MCP_AUTH_TOKEN is unset. /mcp would be an open proxy to infraweaver Cloud " +
         "under this server's org token. Set a bearer token to expose it, or bind 127.0.0.1.",
+    );
+  }
+  if (allowedOrigins.length === 0) {
+    throw new Error(
+      `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
+        "INFRAWEAVER_MCP_ALLOWED_ORIGINS is unset. Name the browser origins allowed to call /mcp " +
+        "(comma-separated, e.g. https://ide.example.com), or bind 127.0.0.1.",
     );
   }
 }
