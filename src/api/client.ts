@@ -7,6 +7,7 @@
  * `infraweaverApiError` with an actionable message.
  */
 
+import { createHash } from "node:crypto";
 import type { Config } from "../config.js";
 import { SERVER_VERSION } from "../version.js";
 import { describeApiFailure, infraweaverApiError } from "./errors.js";
@@ -25,6 +26,27 @@ interface RequestOptions {
   repo?: string;
   /** `application/json` (default) or `text` for the SVG badge. */
   accept?: "json" | "text";
+  /** Send `If-None-Match` with this entity tag; a 304 is then an answer, not a redirect. */
+  ifNoneMatch?: string;
+}
+
+/** What a conditional GET came back with. */
+export type ConditionalJson<T> =
+  | { notModified: true }
+  | {
+      notModified: false;
+      body: T;
+      /** The response's `ETag`, or null when the Cloud sent none (so nothing to revalidate with). */
+      etag: string | null;
+      /** Size of the body as read, for bounding a cache by memory. */
+      bytes: number;
+    };
+
+interface RequestResult {
+  notModified: boolean;
+  body: unknown;
+  etag: string | null;
+  bytes: number;
 }
 
 /** The largest successful response body that is read. The biggest legitimate one is
@@ -68,6 +90,18 @@ export class infraweaverClient {
     return this.config.apiUrl;
   }
 
+  /**
+   * Names the Cloud and the token a response was read with, without holding the token:
+   * a cached answer is only ever served to a client that would have asked the same
+   * question as the same caller.
+   */
+  get cacheScope(): string {
+    return createHash("sha256")
+      .update(`${this.config.apiUrl}\0${this.config.apiToken}`)
+      .digest("hex")
+      .slice(0, 32);
+  }
+
   /** GET a JSON endpoint, returning the parsed body typed as `T`. */
   async getJson<T>(
     options: Omit<RequestOptions, "accept" | "method" | "body">,
@@ -77,6 +111,19 @@ export class infraweaverClient {
       method: "GET",
       accept: "json",
     })) as T;
+  }
+
+  /**
+   * GET a JSON endpoint that may be revalidated. With `ifNoneMatch` set the Cloud may
+   * answer 304, which comes back as `{ notModified: true }` and costs no body. A Cloud
+   * that sends no `ETag` simply never gives a 304, and the caller gets the full body.
+   */
+  async getJsonConditional<T>(
+    options: Omit<RequestOptions, "accept" | "method" | "body">,
+  ): Promise<ConditionalJson<T>> {
+    const result = await this.send({ ...options, method: "GET", accept: "json" });
+    if (result.notModified) return { notModified: true };
+    return { notModified: false, body: result.body as T, etag: result.etag, bytes: result.bytes };
   }
 
   /** POST a JSON body to an endpoint, returning the parsed JSON response typed as
@@ -103,6 +150,10 @@ export class infraweaverClient {
   }
 
   private async request(options: RequestOptions): Promise<unknown> {
+    return (await this.send(options)).body;
+  }
+
+  private async send(options: RequestOptions): Promise<RequestResult> {
     const authenticated = options.authenticated ?? true;
     if (authenticated && !this.config.apiToken) {
       throw new infraweaverApiError(
@@ -130,6 +181,7 @@ export class infraweaverClient {
     }
     const hasBody = method !== "GET" && options.body !== undefined;
     if (hasBody) headers["content-type"] = "application/json";
+    if (options.ifNoneMatch) headers["if-none-match"] = options.ifNoneMatch;
 
     // The timeout must cover BOTH the header round-trip AND the body read — a
     // server can send headers promptly then stall the body. So the timer is
@@ -145,6 +197,11 @@ export class infraweaverClient {
         redirect: "manual",
         ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
       });
+
+      if (response.status === 304 && options.ifNoneMatch) {
+        await response.body?.cancel().catch(() => undefined);
+        return { notModified: true, body: undefined, etag: null, bytes: 0 };
+      }
 
       if (response.status >= 300 && response.status < 400) {
         // The body is never read; release the connection instead of holding it.
@@ -173,10 +230,12 @@ export class infraweaverClient {
           "too_large",
         );
       }
-      if (options.accept === "text") return text;
+      const etag = response.headers.get("etag");
+      const bytes = text.length;
+      if (options.accept === "text") return { notModified: false, body: text, etag, bytes };
 
       try {
-        return JSON.parse(text);
+        return { notModified: false, body: JSON.parse(text), etag, bytes };
       } catch {
         throw new infraweaverApiError(
           502,

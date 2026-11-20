@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { BoundedCache } from "../src/api/cache.ts";
 import type { infraweaverClient } from "../src/api/client.ts";
 import { infraweaverApiError } from "../src/api/errors.ts";
 import { registerCrosswalk } from "../src/tools/crosswalk.ts";
@@ -29,8 +30,28 @@ type Handler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
+/** A findings registration with its own cache, so no test sees another's entry. */
+function findingsWithFreshCache(server: McpServer, client: infraweaverClient): void {
+  registerFindings(
+    server,
+    client,
+    new BoundedCache({ maxEntries: 4, maxBytes: 1024, ttlMs: 1000, maxAgeMs: 10_000 }),
+  );
+}
+
+function served(body: unknown) {
+  return { notModified: false as const, body, etag: null, bytes: 1 };
+}
+
 type ClientStub = {
   apiUrl?: string;
+  cacheScope?: string;
+  getJsonConditional?: (options: {
+    path: string;
+    owner?: string;
+    repo?: string;
+    ifNoneMatch?: string;
+  }) => Promise<unknown>;
   getJson?: (options: { path: string; owner?: string; repo?: string }) => Promise<unknown>;
   getText?: (options: {
     path: string;
@@ -311,7 +332,7 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
   const wrong = { unexpected: true };
 
   it("infraweaver_findings refuses a body that is not a CycloneDX BOM", async () => {
-    const { handlers } = setup(registerFindings, { getJson: async () => wrong });
+    const { handlers } = setup(findingsWithFreshCache, { getJsonConditional: async () => served(wrong) });
     const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /unrecognised findings/);
@@ -319,16 +340,16 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
   });
 
   it("infraweaver_findings refuses a BOM whose vulnerabilities is not an array", async () => {
-    const { handlers } = setup(registerFindings, {
-      getJson: async () => ({ bomFormat: "CycloneDX", vulnerabilities: null }),
+    const { handlers } = setup(findingsWithFreshCache, {
+      getJsonConditional: async () => served({ bomFormat: "CycloneDX", vulnerabilities: null }),
     });
     const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
   });
 
   it("infraweaver_findings still reports a real BOM with no findings as zero", async () => {
-    const { handlers } = setup(registerFindings, {
-      getJson: async () => ({ bomFormat: "CycloneDX", vulnerabilities: [] }),
+    const { handlers } = setup(findingsWithFreshCache, {
+      getJsonConditional: async () => served({ bomFormat: "CycloneDX", vulnerabilities: [] }),
     });
     const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, undefined);
