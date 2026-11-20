@@ -23,6 +23,23 @@ export interface Config {
   apiToken: string | null;
   /** Per-request timeout in milliseconds. */
   timeoutMs: number;
+  /** Expose the tools that change state in the Cloud. Off unless explicitly enabled. */
+  enableWriteTools: boolean;
+}
+
+/**
+ * An explicit opt-in: only `1` or `true` (any case) enables. Unset, empty, `0` and
+ * `false` stay off; anything else is refused with a warning and stays off, so a
+ * typo can never switch a write tool on.
+ */
+function parseEnableFlag(raw: string | undefined, name: string): boolean {
+  const text = raw?.trim().toLowerCase();
+  if (!text || text === "0" || text === "false") return false;
+  if (text === "1" || text === "true") return true;
+  logger.warn(`${name} must be 1 or true to enable; write tools stay off`, {
+    value: text.slice(0, 40),
+  });
+  return false;
 }
 
 /** The URL with any credentials removed, for an error message. */
@@ -106,6 +123,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.INFRAWEAVER_API_TIMEOUT_MS,
       DEFAULT_TIMEOUT_MS,
       "INFRAWEAVER_API_TIMEOUT_MS",
+    ),
+    enableWriteTools: parseEnableFlag(
+      env.INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS,
+      "INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS",
     ),
   };
 }

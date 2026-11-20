@@ -28,14 +28,18 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "Access to a repository's infraweaver Cloud posture. Use infraweaver_health_score " +
         "for a quick public read (no token), infraweaver_findings for the open Terraform findings, " +
         "infraweaver_evidence_export for signed compliance evidence, and infraweaver_verify_evidence / " +
-        "infraweaver_verify_keyless to confirm a bundle's signature. Every tool is read-only except " +
-        "infraweaver_remediate, which asks infraweaver Cloud to dispatch a fix run that OPENS a PR " +
-        "for human review (it never merges; poll it with infraweaver_remediation_status). This server " +
-        "never touches a repo directly and holds no cloud credentials — only an infraweaver org token.",
+        "infraweaver_verify_keyless to confirm a bundle's signature. " +
+        (config.enableWriteTools
+          ? "Every tool is read-only except infraweaver_remediate, which asks infraweaver Cloud to " +
+            "dispatch a fix run that OPENS a PR for human review (it never merges; poll it with " +
+            "infraweaver_remediation_status). "
+          : "Every tool is read-only; write tools are disabled on this server. ") +
+        "This server never touches a repo directly and holds no cloud credentials — only an " +
+        "infraweaver org token.",
     },
   );
 
-  registerAllTools(server, client);
+  registerAllTools(server, client, { enableWriteTools: config.enableWriteTools });
   return server;
 }
 

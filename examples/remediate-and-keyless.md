@@ -5,7 +5,9 @@ Two flows the infraweaver Cloud MCP server enables from your IDE agent.
 ## 1. Close the loop — find → fix → track
 
 `infraweaver_remediate` is the IDE-native version of the dashboard **Remediate**
-button. It needs an org token with the **`remediate:write`** scope (human-minted
+button. It is **off by default** and not even listed to the agent: start the server
+with `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` to turn it on (for example, add it to the
+`env` block of your `mcp.json`). It needs an org token with the **`remediate:write`** scope (human-minted
 tokens carry it; re-mint an older token if it predates the scope) and the
 infraweaver GitHub App installed on the org. It opens **one PR per concern for a
 human to review — it never merges**.

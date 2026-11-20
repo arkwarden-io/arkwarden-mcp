@@ -58,6 +58,11 @@ Every tool is read-only **except `infraweaver_remediate`**, which dispatches a f
 OPENS a PR for a human — it never merges. It needs an org token carrying `remediate:write` plus
 the GitHub App installed on the org. `infraweaver_remediation_status` polls it.
 
+Write tools are **off by default**: `registerAllTools` registers `infraweaver_remediate` (so it is
+not listed and cannot be called) only when `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is `1` or `true`
+(`Config.enableWriteTools`). Any new tool that changes state in the Cloud goes behind the same
+flag; read tools, `infraweaver_remediation_status` included, are always registered.
+
 Keep it a thin, credential-light POST: this server holds no GitHub App token and no cloud
 credential of its own, and the moment a tool here can do more than ask the Cloud to open a PR,
 the threat model of handing an agent an `iwvr_` token changes. If you add a tool, the default is

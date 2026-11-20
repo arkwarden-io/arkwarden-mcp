@@ -6,7 +6,12 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["dist/stdio.js"],
-  env: { ...process.env, INFRAWEAVER_MCP_LOG_LEVEL: "warn" },
+  // Write tools pinned off: the default, whatever the caller's environment holds.
+  env: {
+    ...process.env,
+    INFRAWEAVER_MCP_LOG_LEVEL: "warn",
+    INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS: "0",
+  },
 });
 
 // Pinned to the revision the server speaks: the client's default negotiation
@@ -25,8 +30,10 @@ console.log(
     .sort()
     .join(", "),
 );
-if (tools.length !== 9)
-  throw new Error(`expected 9 tools, got ${tools.length}`);
+if (tools.length !== 8)
+  throw new Error(`expected 8 tools, got ${tools.length}`);
+if (tools.some((t) => t.name === "infraweaver_remediate"))
+  throw new Error("the write tool must not be listed by default");
 
 // Unsigned bundle → should verify (hash-only intact) offline.
 const bundle = { schema: "x", org: "acme", immutable: true };

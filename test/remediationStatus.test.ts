@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { infraweaverClient } from "../src/api/client.ts";
 import { infraweaverApiError } from "../src/api/errors.ts";
-import { registerRemediate } from "../src/tools/remediate.ts";
+import { registerRemediate, registerRemediationStatus } from "../src/tools/remediate.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
   content: Array<{ type: "text"; text: string }>;
@@ -39,6 +39,7 @@ function setup(client: ClientStub) {
       annotations.set(name, cfg.annotations ?? {});
     },
   } as unknown as McpServer;
+  registerRemediationStatus(server, client as infraweaverClient);
   registerRemediate(server, client as infraweaverClient);
   return { handlers, annotations };
 }

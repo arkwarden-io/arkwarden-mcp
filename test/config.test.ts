@@ -9,6 +9,24 @@ test("defaults the API URL and reads no token", () => {
   assert.equal(cfg.timeoutMs, 30_000);
 });
 
+test("write tools are off by default and only an explicit 1 or true enables them", () => {
+  assert.equal(loadConfig({}).enableWriteTools, false);
+  for (const raw of ["", " ", "0", "false", "no", "yes", "on", "enabled"]) {
+    assert.equal(
+      loadConfig({ INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS: raw }).enableWriteTools,
+      false,
+      raw,
+    );
+  }
+  for (const raw of ["1", "true", "TRUE", " True "]) {
+    assert.equal(
+      loadConfig({ INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS: raw }).enableWriteTools,
+      true,
+      raw,
+    );
+  }
+});
+
 test("strips a trailing slash from the API URL", () => {
   const cfg = loadConfig({ INFRAWEAVER_API_URL: "https://cloud.example.com/" });
   assert.equal(cfg.apiUrl, "https://cloud.example.com");

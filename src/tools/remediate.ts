@@ -1,5 +1,6 @@
 /**
- * infraweaver_remediate — the one WRITE tool. Dispatches a infraweaver remediation
+ * infraweaver_remediate — the one WRITE tool, off unless the operator enables write
+ * tools (`INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS`). Dispatches a infraweaver remediation
  * run for a set of open findings (the IDE-native equivalent of the dashboard
  * "Remediate" button), then infraweaver_remediation_status polls its lifecycle.
  *
@@ -107,6 +108,10 @@ function cleanList(value: unknown): string[] {
     : [];
 }
 
+/**
+ * The write half. Registered only when write tools are enabled
+ * (`INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS`); see `registerAllTools`.
+ */
 export function registerRemediate(
   server: McpServer,
   client: infraweaverClient,
@@ -159,7 +164,13 @@ export function registerRemediate(
       return ok(summary, structured);
     }),
   );
+}
 
+/** The read-only poll half: never changes state, so it is always registered. */
+export function registerRemediationStatus(
+  server: McpServer,
+  client: infraweaverClient,
+): void {
   server.registerTool(
     "infraweaver_remediation_status",
     {
