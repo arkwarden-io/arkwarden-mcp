@@ -21,8 +21,9 @@ Half a thing, and the naming is genuinely confusing:
 - **The TypeScript SDK** *does* have a v2 — but it is not one package. The v1
   package `@modelcontextprotocol/sdk` (frozen at `1.30.0`, bug fixes only) was
   split into scoped packages: `@modelcontextprotocol/server`, `/client`, `/core`,
-  `/node`, `/express`, `/fastify`, `/hono`, `/codemod`, all at `2.0.0`. Those v2
-  packages are what implement the `2026-07-28` revision.
+  `/node`, `/express`, `/fastify`, `/hono`, `/codemod`, first released together as `2.0.0`
+  and now versioned separately (see the table above). Those v2 packages are what
+  implement the `2026-07-28` revision.
 
 So "MCP 2" usually means *SDK v2*, which implements the *2026-07-28 protocol
 revision*. We are on both, as of 2026-09-05.
