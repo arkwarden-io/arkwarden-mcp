@@ -4,10 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    # Hold a bump PR until the release is a day old, as the sibling repos do.
+    # Hold a bump PR until the release is a week old (zizmor asks for at least 7 days).
     # Security updates ignore the cooldown, so advisory latency is unaffected.
     cooldown:
-      default-days: 1
+      default-days: 7
     open-pull-requests-limit: 5
     # The runtime floor is Node 20, so the types stay on 20 (package.json).
     ignore:
@@ -32,11 +32,11 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 1
+      default-days: 7
 
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
     cooldown:
-      default-days: 1
+      default-days: 7
