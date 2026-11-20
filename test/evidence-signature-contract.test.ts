@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { verifyEvidenceBundle } from "../src/evidence/verify.ts";
+import { siblingMissing } from "./siblings.ts";
 
 interface SignatureContract {
   content_hash: string;
@@ -114,7 +115,7 @@ test("matches the sibling repo's copy byte-for-byte", (t) => {
   try {
     sibling = readFileSync(siblingUrl, "utf8");
   } catch {
-    return t.skip("infraweaver-ui is not checked out beside this repo");
+    return siblingMissing(t, "infraweaver-ui is not checked out beside this repo");
   }
   assert.equal(sibling, own);
 });

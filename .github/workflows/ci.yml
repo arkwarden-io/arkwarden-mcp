@@ -66,8 +66,54 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The contract tests compare fixtures with the private sibling repos. Once the
+      # read-only cross-repo App exists (client id in the CROSS_REPO_APP_CLIENT_ID org
+      # variable, key in the CROSS_REPO_APP_KEY org secret), CI mints a short-lived
+      # contents:read token for just those repos, checks them out beside this one
+      # (after lint, so no scan sees them) and sets CROSS_REPO_REQUIRED, so a
+      # missing sibling fails instead of skipping.
+      - name: Token for the sibling repos
+        id: siblings
+        # Never for a pull request from a fork: its code must not run beside a
+        # private sibling. The App reads contents only, on the listed repos only.
+        if: >-
+          vars.CROSS_REPO_APP_CLIENT_ID != '' &&
+          (github.event_name != 'pull_request' ||
+           github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
+          owner: infraweaver-io
+          repositories: infraweaver-packages,infraweaver-ui
+          permission-contents: read
+      - name: Check out infraweaver-packages
+        if: steps.siblings.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: infraweaver-io/infraweaver-packages
+          token: ${{ steps.siblings.outputs.token }}
+          path: .siblings/infraweaver-packages
+          persist-credentials: false
+      - name: Check out infraweaver-ui
+        if: steps.siblings.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: infraweaver-io/infraweaver-ui
+          token: ${{ steps.siblings.outputs.token }}
+          path: .siblings/infraweaver-ui
+          persist-credentials: false
+      # The tests look one level above this repo, where checkout cannot write.
+      - name: Place the siblings beside this repo
+        if: steps.siblings.outcome == 'success'
+        run: |
+          ln -s "$PWD/.siblings/infraweaver-packages" ../infraweaver-packages
+          ln -s "$PWD/.siblings/infraweaver-ui" ../infraweaver-ui
+
       # Tests with the coverage floors enforced (see package.json).
       - name: Test
+        env:
+          CROSS_REPO_REQUIRED: ${{ steps.siblings.outcome == 'success' && '1' || '' }}
         run: npm run test:coverage
 
       # Boots the built server over stdio and HTTP and calls it with a real client.

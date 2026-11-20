@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SEVERITY_ORDER } from "../src/tools/findings.ts";
+import { siblingMissing } from "./siblings.ts";
 
 interface SeverityContract {
   wire: string[];
@@ -101,7 +102,7 @@ test("the fixture still matches the report-contract package's SEVERITIES", (t) =
   try {
     source = readFileSync(enumsUrl, "utf8");
   } catch {
-    return t.skip("infraweaver-packages is not checked out beside this repo");
+    return siblingMissing(t, "infraweaver-packages is not checked out beside this repo");
   }
 
   const body = source.match(
