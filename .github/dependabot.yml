@@ -22,6 +22,14 @@ updates:
         patterns:
           - "@modelcontextprotocol/*"
 
+  # the base image is pinned by digest in the Dockerfile; this proposes the next digest
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 1
+
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

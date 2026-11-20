@@ -1,0 +1,44 @@
+name: Docker image
+
+# The image is built by nothing else, so a change to the Dockerfile, the manifest or the
+# sources could break it with every other check green. Path-filtered so an unrelated
+# change does not pay for a build. Nothing is pushed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - package.json
+      - npm-shrinkwrap.json
+      - tsconfig.json
+      - src/**
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - package.json
+      - npm-shrinkwrap.json
+      - tsconfig.json
+      - src/**
+      - .github/workflows/docker.yml
+
+permissions: {}
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: docker build --tag infraweaver-mcp:ci .
