@@ -75,8 +75,8 @@ jobs:
         run: node scripts/smoke.mjs
 
       # engines.node is >=20.10 but everything above runs on 24, so nothing else
-      # notices a dependency that cannot load on the floor. sigstore is one —
-      # which is why it is imported lazily. Switch this job to the floor Node and
+      # notices a dependency that cannot load on the floor. The @sigstore verify
+      # packages are one — which is why they are imported lazily. Switch this job to the floor Node and
       # import the server built above: it must load and register every tool.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

@@ -18,32 +18,67 @@
  */
 
 import { createHash, X509Certificate } from "node:crypto";
-import type { Bundle } from "sigstore";
+import type { SerializedBundle as Bundle } from "@sigstore/bundle";
 
 /** Every GitHub Actions OIDC token is issued by this fixed issuer — safe to pin. */
 const GITHUB_ACTIONS_OIDC_ISSUER =
   "https://token.actions.githubusercontent.com";
 
-/** Thrown when the `sigstore` library cannot be loaded on this Node. */
+/** Thrown when the Sigstore verification libraries cannot be loaded on this Node. */
 export class KeylessUnavailableError extends Error {}
 
+type SigstoreSigner = { identity?: { subjectAlternativeName?: string } };
+type SigstorePolicy = {
+  subjectAlternativeName?: string;
+  extensions?: { issuer?: string };
+};
+
+/** The TUF fetch settings sigstore's own `verify` uses by default. */
+const TUF_RETRY = { retries: 2 };
+const TUF_TIMEOUT_MS = 5000;
+
 /**
- * `sigstore` is imported lazily, on the first keyless verify. Its dependency
- * graph needs a newer Node than this package's floor (one of its transitive
- * deps `require()`s an ESM-only module), so a static import made the WHOLE
- * server crash on load on an older Node. Loaded here, only this one tool
+ * Sigstore's verify-only packages (`@sigstore/verify`, `@sigstore/tuf`,
+ * `@sigstore/bundle`) are imported lazily, on the first keyless verify. Their
+ * dependency graph needs a newer Node than this package's floor (one of the
+ * transitive deps `require()`s an ESM-only module), so a static import made the
+ * WHOLE server crash on load on an older Node. Loaded here, only this one tool
  * needs the newer Node, and it says so instead of taking every tool down.
+ *
+ * This is the same flow as the `sigstore` package's own `verify()` (trusted root
+ * from TUF, then Verifier over the deserialized bundle) without that package's
+ * signing stack, which verifying never uses.
  */
-async function loadSigstore(): Promise<typeof import("sigstore")> {
+async function verifyWithSigstore(
+  bundle: Bundle,
+  policy: SigstorePolicy,
+): Promise<SigstoreSigner> {
+  let libs: [
+    typeof import("@sigstore/bundle"),
+    typeof import("@sigstore/tuf"),
+    typeof import("@sigstore/verify"),
+  ];
   try {
-    return await import("sigstore");
+    libs = await Promise.all([
+      import("@sigstore/bundle"),
+      import("@sigstore/tuf"),
+      import("@sigstore/verify"),
+    ]);
   } catch (error) {
     throw new KeylessUnavailableError(
-      `Keyless (Sigstore) verification is unavailable on Node ${process.version}: the sigstore library failed to load (${
+      `Keyless (Sigstore) verification is unavailable on Node ${process.version}: the Sigstore verification libraries failed to load (${
         error instanceof Error ? error.message : String(error)
-      }). Upgrade to a Node that sigstore's own \`engines\` range accepts; every other tool works on this Node.`,
+      }). Upgrade to a Node that the @sigstore packages' own \`engines\` range accepts; every other tool works on this Node.`,
     );
   }
+  const [{ bundleFromJSON }, tuf, { Verifier, toSignedEntity, toTrustMaterial }] =
+    libs;
+  const trustedRoot = await tuf.getTrustedRoot({
+    retry: TUF_RETRY,
+    timeout: TUF_TIMEOUT_MS,
+  });
+  const verifier = new Verifier(toTrustMaterial(trustedRoot), {});
+  return verifier.verify(toSignedEntity(bundleFromJSON(bundle)), policy);
 }
 
 export interface KeylessVerifyResult {
@@ -186,7 +221,7 @@ type SignaturePolicy = {
 export type SignatureVerifier = (
   bundle: Bundle,
   policy: SignaturePolicy,
-) => Promise<{ identity?: { subjectAlternativeName?: string } }>;
+) => Promise<SigstoreSigner>;
 
 /**
  * Verify a keyless attestation bundle. Performs the live Sigstore verification
@@ -266,8 +301,14 @@ export async function verifyKeylessBundle(
   try {
     const verifyWith =
       verifySignature ??
-      (async (b: Bundle, policy: SignaturePolicy) =>
-        (await loadSigstore()).verify(b, policy));
+      ((b: Bundle, policy: SignaturePolicy) =>
+        verifyWithSigstore(b, {
+          // The mapping sigstore's verify applies to its public options.
+          extensions: { issuer: policy.certificateIssuer },
+          ...(policy.certificateIdentityURI
+            ? { subjectAlternativeName: policy.certificateIdentityURI }
+            : {}),
+        }));
     const signer = await verifyWith(bundle, {
       certificateIssuer: GITHUB_ACTIONS_OIDC_ISSUER,
       // Sigstore tests this as an unanchored regular expression: anchor and

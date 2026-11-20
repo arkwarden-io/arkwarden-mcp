@@ -13,7 +13,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { Bundle } from "sigstore";
+import type { SerializedBundle as Bundle } from "@sigstore/bundle";
 import {
   type KeylessVerifyResult,
   KeylessUnavailableError,

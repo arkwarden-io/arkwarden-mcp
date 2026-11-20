@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { Bundle } from "sigstore";
+import type { SerializedBundle as Bundle } from "@sigstore/bundle";
 import {
   inTotoStatementOf,
   leafCertificatePem,
@@ -330,11 +330,11 @@ test("an exactly matching expectedIdentityUri verifies", async () => {
   assert.equal(result.verified, true);
 });
 
-test("sigstore is never imported statically — only the keyless verify loads it", () => {
-  // sigstore's dependency graph needs a newer Node than this package's floor;
+test("the @sigstore packages are never imported statically — only the keyless verify loads them", () => {
+  // The @sigstore packages' dependency graph needs a newer Node than this package's floor;
   // a static import anywhere on the server's import graph crashed EVERY tool on
   // load on the floor Node. `import type` is erased, so it stays allowed.
-  const staticValueImport = /^\s*import\s+(?!type\b)[^;]*from\s+["']sigstore["']/m;
+  const staticValueImport = /^\s*import\s+(?!type\b)[^;]*from\s+["']@sigstore\/[^"']+["']/m;
   const srcDir = new URL("../src/", import.meta.url);
   const files = readdirSync(srcDir, { recursive: true }).filter(
     (f): f is string => typeof f === "string" && f.endsWith(".ts"),
@@ -342,6 +342,6 @@ test("sigstore is never imported statically — only the keyless verify loads it
   assert.ok(files.length > 0);
   for (const file of files) {
     const text = readFileSync(new URL(file.replaceAll("\\", "/"), srcDir), "utf8");
-    assert.doesNotMatch(text, staticValueImport, `${file} imports sigstore statically`);
+    assert.doesNotMatch(text, staticValueImport, `${file} imports @sigstore statically`);
   }
 });

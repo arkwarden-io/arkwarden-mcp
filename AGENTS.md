@@ -1,7 +1,7 @@
 # infraweaver-mcp — the Cloud MCP server
 
 TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
-express, zod 4, sigstore) that gives an agent **read-only** access to a repo's Infraweaver
+express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's Infraweaver
 Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and streamable HTTP
 (`src/http.ts`). AGPL-3.0-or-later. Published to npm as `infraweaver-mcp`. Tool surface and
 env vars: [README.md](README.md).

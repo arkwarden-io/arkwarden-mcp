@@ -26,7 +26,7 @@ All tools are read-only **except `infraweaver_remediate`**, the single write pat
 
 ## Requirements
 
-- Node.js ≥ 20.10 — except `infraweaver_verify_keyless`, which loads `sigstore` on first use and needs a Node its `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
+- Node.js ≥ 20.10 — except `infraweaver_verify_keyless`, which loads the `@sigstore` verify packages on first use and needs a Node their `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
 - An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 - A infraweaver Cloud org token (`iwvr_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `infraweaver_evidence_export` additionally needs the `evidence:read` scope; `infraweaver_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the infraweaver GitHub App installed on the org.
 

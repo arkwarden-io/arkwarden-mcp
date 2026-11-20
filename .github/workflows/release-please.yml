@@ -1,6 +1,8 @@
 # Release automation. On every push to main, release-please maintains a release
 # PR (version bump + CHANGELOG from Conventional Commits). Merging it cuts a
 # GitHub release + git tag, which triggers the guarded publish job below.
+# The test job runs first and release-please needs it, so a failing build or
+# test never leaves a release or tag behind without a package.
 #
 # Actions are pinned to full commit SHAs (immutable); the trailing comment is the
 # human-readable tag. Refresh with: gh api repos/<owner>/<repo>/tags.
@@ -17,8 +19,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: build & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm test
+
   release-please:
     name: release PR / GitHub release
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,8 +86,6 @@ jobs:
       - run: npm ci
 
       - run: npm run build
-
-      - run: npm test
 
       # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC id-token for a
       # short-lived registry credential via the configured trusted publisher.
