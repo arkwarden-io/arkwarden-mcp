@@ -30,18 +30,11 @@ if (tools.length !== 9)
 
 // Unsigned bundle → should verify (hash-only intact) offline.
 const bundle = { schema: "x", org: "acme", immutable: true };
-const { createHash } = await import("node:crypto");
-const canon = (v) =>
-  v === null || typeof v !== "object"
-    ? (JSON.stringify(v) ?? "null")
-    : Array.isArray(v)
-      ? `[${v.map(canon).join(",")}]`
-      : `{${Object.entries(v)
-          .filter(([, x]) => x !== undefined)
-          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([k, x]) => `${JSON.stringify(k)}:${canon(x)}`)
-          .join(",")}}`;
-bundle.content_hash = `sha256:${createHash("sha256").update(canon(bundle)).digest("hex")}`;
+// The built server's own hash function, not a third copy of the canonicaliser: the two
+// real copies are pinned by contracts/content-hash.json, and a hand-written one here
+// would pass this smoke test while disagreeing with them.
+const { computeContentHash } = await import("../dist/evidence/verify.js");
+bundle.content_hash = computeContentHash(bundle);
 
 const res = await client.callTool({
   name: "infraweaver_verify_evidence",
