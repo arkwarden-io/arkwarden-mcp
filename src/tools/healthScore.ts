@@ -10,6 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
+import { infraweaverApiError } from "../api/errors.js";
 import { parseHealthBadge } from "../evidence/badge.js";
 import { cleanText, MAX_IDENTIFIER_CHARS } from "../sanitize.js";
 import { guard, ok, repoInputShape } from "./shared.js";
@@ -51,6 +52,14 @@ export function registerHealthScore(
         repo,
       });
       const parsed = parseHealthBadge(svg);
+      // A body with no badge label is not "no public report": it is the wrong answer
+      // (a mis-set INFRAWEAVER_API_URL, an error page), and reads as unknown, not clean.
+      if (!parsed.isBadge) {
+        throw new infraweaverApiError(
+          502,
+          "infraweaver Cloud returned an unrecognised health badge response. The result is unknown, not 'no public report': check INFRAWEAVER_API_URL and retry.",
+        );
+      }
 
       const structured = {
         owner,

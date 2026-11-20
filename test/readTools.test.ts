@@ -268,6 +268,16 @@ describe("infraweaver_health_score", () => {
     assert.match(result.content[0]!.text, /no public infraweaver report/);
   });
 
+  it("errors, not 'no public report', when the answer is not a badge at all", async () => {
+    const { handlers } = setup(registerHealthScore, {
+      apiUrl: "https://cloud.example",
+      getText: async () => "<html>Welcome</html>",
+    });
+    const result = await handlers.get("infraweaver_health_score")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /unrecognised health badge response/);
+  });
+
   it("URL-encodes owner and repo so a crafted name cannot change the path", async () => {
     let captured: { path: string } | undefined;
     const { handlers } = setup(registerHealthScore, {

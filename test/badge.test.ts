@@ -33,8 +33,11 @@ test("treats 'no public report' as no report", () => {
   assert.equal(p.posture, "unknown");
 });
 
-test("falls back to no-report on an unrecognized SVG", () => {
+test("flags a body with no badge label as not a badge, rather than as no report", () => {
   const p = parseHealthBadge("<svg></svg>");
+  assert.equal(p.isBadge, false);
+  assert.equal(parseHealthBadge("<html>Bad gateway</html>").isBadge, false);
+  assert.equal(parseHealthBadge(badge("no public report")).isBadge, true);
   assert.equal(p.hasReport, false);
   assert.equal(p.posture, "unknown");
 });

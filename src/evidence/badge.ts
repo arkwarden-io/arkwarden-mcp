@@ -18,6 +18,9 @@ const POSTURE_BY_LABEL: Record<string, string> = {
 };
 
 interface ParsedBadge {
+  /** The body carried a `terraform health:` label at all. False for anything else
+   *  (an HTML page, an error body, the wrong server). */
+  isBadge: boolean;
   hasReport: boolean;
   score: number | null;
   posture: string;
@@ -47,8 +50,13 @@ export function parseHealthBadge(svg: string): ParsedBadge {
     ? aria.slice(LABEL_PREFIX.length).trim()
     : null;
 
+  if (value === null) {
+    return { isBadge: false, hasReport: false, score: null, posture: "unknown", postureLabel: "not a badge" };
+  }
+
   if (!value || value === "no public report") {
     return {
+      isBadge: true,
       hasReport: false,
       score: null,
       posture: "unknown",
@@ -67,6 +75,7 @@ export function parseHealthBadge(svg: string): ParsedBadge {
   }
 
   return {
+    isBadge: true,
     hasReport: true,
     score,
     posture: POSTURE_BY_LABEL[postureLabel] ?? "unknown",
