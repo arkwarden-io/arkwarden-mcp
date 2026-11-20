@@ -17,6 +17,7 @@ import type { Bundle } from "sigstore";
 import {
   type KeylessVerifyResult,
   KeylessUnavailableError,
+  type SignatureVerifier,
   verifyKeylessBundle,
 } from "../evidence/keylessVerify.js";
 import { fail, guard, ok } from "./shared.js";
@@ -90,7 +91,11 @@ const inputShape = {
     ),
 } as const;
 
-export function registerVerifyKeyless(server: McpServer): void {
+export function registerVerifyKeyless(
+  server: McpServer,
+  // Sigstore's own verifier by default; a test injects one so the tool runs offline.
+  verifySignature?: SignatureVerifier,
+): void {
   server.registerTool(
     "infraweaver_verify_keyless",
     {
@@ -121,12 +126,16 @@ export function registerVerifyKeyless(server: McpServer): void {
 
         let result: KeylessVerifyResult;
         try {
-          result = await verifyKeylessBundle(parsed, {
-            ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
-            ...(owner ? { owner } : {}),
-            ...(repo ? { repo } : {}),
-            ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
-          });
+          result = await verifyKeylessBundle(
+            parsed,
+            {
+              ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
+              ...(owner ? { owner } : {}),
+              ...(repo ? { repo } : {}),
+              ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
+            },
+            verifySignature,
+          );
         } catch (error) {
           if (error instanceof KeylessUnavailableError) return fail(error.message);
           throw error;

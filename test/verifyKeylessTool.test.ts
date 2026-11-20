@@ -1,17 +1,18 @@
 /**
  * infraweaver_verify_keyless — the tool wrapper around `verifyKeylessBundle`.
  *
- * The verifier itself needs the Sigstore trust root (network) and is covered by
- * keylessVerify.test.ts's offline helpers. What is testable here without a
- * network is everything the wrapper decides BEFORE it verifies: how it parses the
+ * The real verifier needs the Sigstore trust root (network), so every test here
+ * injects one: the suite neither waits for nor depends on the Sigstore CDN. What is
+ * tested is everything the wrapper decides around the verification: how it parses the
  * bundle argument, which assertions it forwards, how it words a verdict — and
- * that a bundle which cannot possibly verify comes back as a result, never a
- * throw through the transport.
+ * that a bundle which cannot verify comes back as a result, never a throw through
+ * the transport. The success path is exercised with an injected verifier that
+ * accepts, standing in for a bundle signed by a real workflow.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { KeylessVerifyResult } from "../src/evidence/keylessVerify.ts";
+import type { KeylessVerifyResult, SignatureVerifier } from "../src/evidence/keylessVerify.ts";
 import { keylessVerdict, registerVerifyKeyless } from "../src/tools/verifyKeyless.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -20,7 +21,19 @@ type Handler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
-function setup(): { run: Handler; annotations: Record<string, unknown> } {
+/** What Sigstore does with a bundle that does not verify, without the trust root. */
+const rejecting: SignatureVerifier = async () => {
+  throw new Error("no verifiable signature");
+};
+/** A verifier that accepts and names `uri` as the signer. */
+const signedBy =
+  (uri: string): SignatureVerifier =>
+  async () => ({ identity: { subjectAlternativeName: uri } });
+
+function setup(verify: SignatureVerifier = rejecting): {
+  run: Handler;
+  annotations: Record<string, unknown>;
+} {
   let run: Handler | undefined;
   let annotations: Record<string, unknown> = {};
   const server = {
@@ -34,7 +47,7 @@ function setup(): { run: Handler; annotations: Record<string, unknown> } {
       run = h;
     },
   } as unknown as McpServer;
-  registerVerifyKeyless(server);
+  registerVerifyKeyless(server, verify);
   assert.ok(run);
   return { run, annotations };
 }
@@ -91,6 +104,45 @@ describe("infraweaver_verify_keyless", () => {
     assert.equal(s.digestMatches, false);
     assert.equal(typeof s.artifactDigest, "string", "the supplied bytes are hashed regardless");
     assert.match(s.artifactDigest as string, /^[0-9a-f]{64}$/);
+  });
+});
+
+describe("infraweaver_verify_keyless on the success path", () => {
+  const signer = "https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main";
+
+  it("says AUTHENTIC when the verified signer is under the asserted repo", async () => {
+    const { run } = setup(signedBy(signer));
+    const result = await run({ bundle: {}, owner: "acme", repo: "core" });
+    const s = result.structuredContent!;
+    assert.equal(s.verified, true);
+    assert.equal(s.repoMatches, true);
+    assert.equal(s.identityUri, signer);
+    assert.match(result.content[0]!.text, /^AUTHENTIC — signed by https:\/\/github\.com\/acme\/core\//);
+  });
+
+  it("refuses a verified signer from another owner, the decoy case", async () => {
+    const { run } = setup(signedBy("https://github.com/evil/fork/.github/workflows/x.yml@refs/heads/main"));
+    const result = await run({ bundle: {}, owner: "acme", repo: "core" });
+    const s = result.structuredContent!;
+    assert.equal(s.verified, false);
+    assert.equal(s.repoMatches, false);
+    assert.match(result.content[0]!.text, /^NOT VERIFIED/);
+  });
+
+  it("does not say AUTHENTIC for a verified signer when no identity was asserted", async () => {
+    const { run } = setup(signedBy(signer));
+    const result = await run({ bundle: {} });
+    assert.equal(result.structuredContent?.verified, true);
+    assert.doesNotMatch(result.content[0]!.text, /AUTHENTIC/);
+    assert.match(result.content[0]!.text, /identity not asserted/);
+  });
+
+  it("holds an exact expectedIdentityUri to the verified signer, not a prefix of it", async () => {
+    const { run } = setup(signedBy(signer));
+    const exact = await run({ bundle: {}, expectedIdentityUri: signer });
+    assert.equal(exact.structuredContent?.verified, true);
+    const other = await run({ bundle: {}, expectedIdentityUri: signer.replace("main", "dev") });
+    assert.equal(other.structuredContent?.verified, false);
   });
 });
 

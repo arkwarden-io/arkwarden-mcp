@@ -183,7 +183,7 @@ type SignaturePolicy = {
   certificateIssuer: string;
   certificateIdentityURI?: string;
 };
-type SignatureVerifier = (
+export type SignatureVerifier = (
   bundle: Bundle,
   policy: SignaturePolicy,
 ) => Promise<{ identity?: { subjectAlternativeName?: string } }>;
