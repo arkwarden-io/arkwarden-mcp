@@ -2,22 +2,18 @@
  * Pure helpers for the Streamable HTTP transport's access control. Kept out of
  * http.ts (which boots a listener on import) so they can be unit-tested.
  *
- * The hosted /mcp endpoint is a proxy to infraweaver Cloud under this server's
- * single org token, shared across every session. If it binds a non-loopback
- * interface, anyone who can reach the port would otherwise get that proxy for
- * free — so a non-loopback bind REQUIRES a bearer token and an origin allow-list.
+ * The hosted /mcp endpoint forwards each caller's own infraweaver token (sent as
+ * the bearer) to infraweaver Cloud; it holds no token of its own, so a caller
+ * without one is refused and there is nothing for an exposed port to lend out. A
+ * non-loopback bind still REQUIRES an origin allow-list.
  */
 
-import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-
-/** A bearer token shorter than this is guessable; required whenever /mcp is exposed. */
-export const MIN_EXPOSED_TOKEN_LENGTH = 32;
 
 /**
  * Is `addr` a loopback bind — i.e. the server is reachable only from the same
- * host? Loopback binds are safe to run without auth; anything else exposes the
- * shared org token to the network.
+ * host? Anything else is reachable from the network, which is what the origin
+ * allow-list is required for.
  */
 export function isLoopbackBind(addr: string): boolean {
   const a = addr.trim().toLowerCase().replace(/^\[(.*)\]$/, "$1");
@@ -51,32 +47,20 @@ export function allowedHostname(entry: string): string {
 }
 
 /**
- * Refuse to expose the server without auth and an origin allow-list. Throws when
- * `bindAddress` is non-loopback and either no `authToken` is configured — the
- * combination that turns /mcp into an open proxy — or no `allowedOrigins` are, so
- * a browser page on any origin could drive an exposed server. Returns silently
+ * Refuse to expose the server without an origin allow-list. Throws when
+ * `bindAddress` is non-loopback and no `allowedOrigins` are configured, so a
+ * browser page on any origin could drive an exposed server. Returns silently
  * otherwise.
+ *
+ * There is no token to require here: every /mcp request must carry the caller's own
+ * infraweaver token, which is what the Cloud is then asked with, so the endpoint is
+ * never a proxy under a token of the server's.
  */
 export function assertBindIsSafe(
   bindAddress: string,
-  authToken: string | null,
   allowedOrigins: readonly string[],
 ): void {
   if (isLoopbackBind(bindAddress)) return;
-  if (authToken && authToken.length < MIN_EXPOSED_TOKEN_LENGTH) {
-    throw new Error(
-      `Refusing to start: INFRAWEAVER_MCP_AUTH_TOKEN is ${authToken.length} characters; ` +
-        `a token that exposes /mcp off loopback must be at least ${MIN_EXPOSED_TOKEN_LENGTH} ` +
-        "(for example `openssl rand -hex 32`).",
-    );
-  }
-  if (!authToken) {
-    throw new Error(
-      `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
-        "INFRAWEAVER_MCP_AUTH_TOKEN is unset. /mcp would be an open proxy to infraweaver Cloud " +
-        "under this server's org token. Set a bearer token to expose it, or bind 127.0.0.1.",
-    );
-  }
   if (allowedOrigins.length === 0) {
     throw new Error(
       `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
@@ -87,21 +71,21 @@ export function assertBindIsSafe(
 }
 
 /**
- * Constant-time bearer check: true iff `authorization` is exactly
- * `Bearer <expected>`. A length mismatch short-circuits to false (timingSafeEqual
- * throws on unequal lengths); the length is already implied by the scheme, so this
- * leaks nothing an attacker couldn't infer from the header shape.
+ * What an infraweaver token looks like: the `iwvr_` prefix and a URL-safe body. It is
+ * checked before the token is forwarded anywhere, so a header that is not one (an
+ * injected line break, a space, an unrelated credential) never reaches the Cloud and
+ * never becomes part of a cache key or a log line.
  */
-export function bearerMatches(
-  authorization: string | undefined,
-  expected: string,
-): boolean {
-  if (!authorization) return false;
-  // The scheme name is case-insensitive (RFC 7235); the token is not.
-  const match = /^bearer +(\S.*)$/i.exec(authorization);
-  if (!match?.[1]) return false;
-  const presented = Buffer.from(match[1]);
-  const secret = Buffer.from(expected);
-  if (presented.length !== secret.length) return false;
-  return timingSafeEqual(presented, secret);
+const TOKEN_SHAPE = /^iwvr_[A-Za-z0-9_-]{8,256}$/;
+
+/**
+ * The caller's own infraweaver token from an `Authorization` header, or null when the
+ * header is absent, is not a Bearer credential, or carries something that is not shaped
+ * like a token. The scheme name is case-insensitive (RFC 7235); the token is not.
+ */
+export function bearerToken(authorization: string | undefined): string | null {
+  if (!authorization) return null;
+  const match = /^bearer +(\S+)$/i.exec(authorization);
+  const token = match?.[1];
+  return token !== undefined && TOKEN_SHAPE.test(token) ? token : null;
 }

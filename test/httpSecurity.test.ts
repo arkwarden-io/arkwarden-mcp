@@ -3,9 +3,8 @@ import { test } from "node:test";
 import {
   allowedHostname,
   assertBindIsSafe,
-  bearerMatches,
+  bearerToken,
   isLoopbackBind,
-  MIN_EXPOSED_TOKEN_LENGTH,
 } from "../src/httpSecurity.ts";
 
 test("isLoopbackBind recognises loopback addresses", () => {
@@ -22,25 +21,17 @@ test("isLoopbackBind rejects all-interfaces and public binds", () => {
 
 const ORIGINS = ["https://ide.example.com"];
 
-test("assertBindIsSafe permits loopback without a token or an origin list", () => {
-  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", null, []));
+test("assertBindIsSafe permits loopback without an origin list", () => {
+  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", []));
 });
 
-test("assertBindIsSafe permits a non-loopback bind WITH a strong token and origins", () => {
-  assert.doesNotThrow(() =>
-    assertBindIsSafe("0.0.0.0", "a".repeat(MIN_EXPOSED_TOKEN_LENGTH), ORIGINS),
-  );
-});
-
-test("assertBindIsSafe refuses a short token off loopback, and allows one on loopback", () => {
-  assert.throws(() => assertBindIsSafe("0.0.0.0", "s3cret", ORIGINS), /at least 32/);
-  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", "s3cret", []));
+test("assertBindIsSafe permits a non-loopback bind WITH an origin allow-list", () => {
+  assert.doesNotThrow(() => assertBindIsSafe("0.0.0.0", ORIGINS));
 });
 
 test("assertBindIsSafe refuses a non-loopback bind without an origin allow-list", () => {
-  const token = "a".repeat(MIN_EXPOSED_TOKEN_LENGTH);
   assert.throws(
-    () => assertBindIsSafe("0.0.0.0", token, []),
+    () => assertBindIsSafe("0.0.0.0", []),
     /INFRAWEAVER_MCP_ALLOWED_ORIGINS is unset/,
   );
 });
@@ -54,21 +45,29 @@ test("isLoopbackBind is not fooled by a hostname that starts with 127.", () => {
   }
 });
 
-test("assertBindIsSafe refuses a non-loopback bind without a token", () => {
-  assert.throws(() => assertBindIsSafe("0.0.0.0", null, ORIGINS), /open proxy/);
+test("bearerToken returns a well-formed token and nothing else", () => {
+  const token = "iwvr_Abc123-def_456XYZ";
+  assert.equal(bearerToken(`Bearer ${token}`), token);
+  assert.equal(bearerToken(`bearer ${token}`), token); // the scheme is case-insensitive
+  assert.equal(bearerToken(`BEARER ${token}`), token);
+  assert.equal(bearerToken(`Bearer   ${token}`), token);
 });
 
-test("bearerMatches accepts the exact token and rejects everything else", () => {
-  assert.equal(bearerMatches("Bearer s3cret", "s3cret"), true);
-  assert.equal(bearerMatches("Bearer wrong", "s3cret"), false);
-  assert.equal(bearerMatches("Bearer s3cre", "s3cret"), false); // length mismatch
-  assert.equal(bearerMatches("s3cret", "s3cret"), false); // missing scheme
-  assert.equal(bearerMatches("bearer s3cret", "s3cret"), true); // the scheme is case-insensitive
-  assert.equal(bearerMatches("BEARER s3cret", "s3cret"), true);
-  assert.equal(bearerMatches("bearer S3CRET", "s3cret"), false); // the token is not
-  assert.equal(bearerMatches("Bearer ", "s3cret"), false);
-  assert.equal(bearerMatches(undefined, "s3cret"), false);
-  assert.equal(bearerMatches("", "s3cret"), false);
+test("bearerToken refuses a missing, mis-schemed or mis-shaped credential", () => {
+  const token = "iwvr_Abc123-def_456XYZ";
+  assert.equal(bearerToken(undefined), null);
+  assert.equal(bearerToken(""), null);
+  assert.equal(bearerToken("Bearer "), null);
+  assert.equal(bearerToken(token), null); // no scheme
+  assert.equal(bearerToken(`Basic ${token}`), null);
+  assert.equal(bearerToken("Bearer s3cret"), null); // not an infraweaver token
+  assert.equal(bearerToken("Bearer IWVR_Abc123-def_456XYZ"), null); // the prefix is exact
+  assert.equal(bearerToken("Bearer iwvr_short"), null);
+  assert.equal(bearerToken(`Bearer iwvr_${"a".repeat(257)}`), null);
+  assert.equal(bearerToken(`Bearer ${token} extra`), null); // a second word
+  assert.equal(bearerToken(`Bearer ${token}\nx-injected: 1`), null);
+  assert.equal(bearerToken("Bearer iwvr_abcdefgh!ijkl"), null);
+  assert.equal(bearerToken("Bearer iwvr_abcdefgh.ijkl"), null);
 });
 
 test("allowedHostname reduces an allow-list entry to the hostname the SDK compares", () => {

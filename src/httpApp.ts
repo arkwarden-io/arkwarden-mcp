@@ -18,14 +18,26 @@
  *     traffic, so the hand-written 405s and session plumbing are gone.
  *   - The bearer gate, CORS response headers and the in-flight cap are product
  *     decisions the SDK does not make, and remain plain middleware.
+ *
+ * Identity: the bearer is the caller's OWN infraweaver token, and it is what each
+ * request's server asks the Cloud with. The app holds no token of its own, so a
+ * request without one is refused (401) rather than answered under a shared one.
  */
 
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler, localhostAllowedHostnames } from "@modelcontextprotocol/server";
-import express, { type ErrorRequestHandler, type Express } from "express";
+import {
+  type AuthInfo,
+  createMcpHandler,
+  localhostAllowedHostnames,
+} from "@modelcontextprotocol/server";
+import express, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+} from "express";
 import type { Config } from "./config.js";
-import { allowedHostname, bearerMatches, isLoopbackBind } from "./httpSecurity.js";
+import { allowedHostname, bearerToken, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
@@ -33,12 +45,15 @@ import { createServer } from "./server.js";
  *  evidence bundle handed to `infraweaver_verify_evidence`. */
 const JSON_LIMIT = "4mb";
 
+/** An Express request carrying the caller's token for the Node adapter to forward. */
+type AuthedRequest = Request & { auth?: AuthInfo };
+
 export interface HttpAppOptions {
+  /** Cloud URL, timeout and write-tool switch. Its `apiToken` is ignored: each
+   *  request is served with the token its own client sent. */
   config: Config;
   /** Interface the caller will bind; drives the SDK's Host validation defaults. */
   host: string;
-  /** Bearer token gating /mcp; null leaves the endpoint open (loopback only). */
-  authToken: string | null;
   /** Host allow-list for DNS-rebinding protection (required off loopback).
    *  Hostnames; a `:port` suffix is ignored, as the SDK compares hostnames only. */
   allowedHosts: string[];
@@ -55,7 +70,7 @@ export interface HttpApp {
 }
 
 export function createHttpApp(options: HttpAppOptions): HttpApp {
-  const { config, host, authToken, allowedHosts, allowedOrigins, maxInflight } = options;
+  const { config, host, allowedHosts, allowedOrigins, maxInflight } = options;
 
   // The SDK only turns on its own localhost Host/Origin validation for a bind of
   // exactly 127.0.0.1, localhost or ::1. Any other loopback bind (127.0.0.2,
@@ -121,28 +136,32 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     next();
   });
 
-  // Bearer auth on the MCP endpoint whenever a token is configured (required for a
-  // non-loopback bind; optional hardening on loopback). Registered on the /mcp path
-  // only so /healthz stays reachable by a container platform's healthcheck.
-  if (authToken) {
-    app.use("/mcp", (req, res, next) => {
-      if (!bearerMatches(req.headers.authorization, authToken)) {
-        // `Connection: close`: the unread body is not drained for a caller that
-        // has not authenticated.
-        res.set("Connection", "close");
-        res.status(401).json({
-          jsonrpc: "2.0",
-          error: {
-            code: -32001,
-            message: "Unauthorized: missing or invalid bearer token.",
-          },
-          id: null,
-        });
-        return;
-      }
-      next();
-    });
-  }
+  // The caller's own infraweaver token is the bearer, and is what the Cloud is asked
+  // with: there is no token of the server's to fall back on, so a request without a
+  // well-formed one is refused here, before its body is read. Registered on the /mcp
+  // path only so /healthz stays reachable by a container platform's healthcheck. The
+  // token is handed on as `req.auth`, which the Node adapter forwards to the server
+  // factory below; the refusal never says what was presented.
+  app.use("/mcp", (req, res, next) => {
+    const token = bearerToken(req.headers.authorization);
+    if (token === null) {
+      // `Connection: close`: the unread body is not drained for a caller that
+      // has not authenticated.
+      res.set("Connection", "close");
+      res.set("WWW-Authenticate", 'Bearer realm="infraweaver-mcp"');
+      res.status(401).json({
+        jsonrpc: "2.0",
+        error: {
+          code: -32001,
+          message: "Unauthorized: send your own infraweaver token (iwvr_…) as the bearer.",
+        },
+        id: null,
+      });
+      return;
+    }
+    (req as AuthedRequest).auth = { token, clientId: "infraweaver-token", scopes: [] };
+    next();
+  });
 
   // Liveness probe (for a container platform's healthcheck).
   // Says nothing about configuration: an unauthenticated caller learns only that
@@ -171,16 +190,27 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     next();
   });
 
-  // One server per request; the tools are stateless reads, so there is nothing
-  // to carry across calls.
+  // One server per request, built with THAT request's token; the tools are
+  // stateless reads, so there is nothing to carry across calls and no way for one
+  // caller's token to be seen by another's server. The configured `apiToken` is
+  // never used here: a hosted server holds none.
   // `onerror` fires for every request the handler refuses — a 2025-era client,
   // a stray GET — as well as for genuine faults. Those refusals are the caller's
   // problem, answered with a diagnosable JSON-RPC error, so they are a warning
   // here rather than an error that would page someone.
-  const handler = createMcpHandler(() => createServer({ config }), {
-    legacy: "reject",
-    onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
-  });
+  const handler = createMcpHandler(
+    (ctx) => {
+      const token = ctx.authInfo?.token;
+      // Unreachable behind the gate; a server without the caller's token must not be
+      // built, or it would answer as nobody.
+      if (!token) throw new Error("no per-request token: refusing to build a server");
+      return createServer({ config: { ...config, apiToken: token } });
+    },
+    {
+      legacy: "reject",
+      onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
+    },
+  );
   const node = toNodeHandler(handler, {
     onerror: (error) => logger.error("request adapter error", { error: error.message }),
   });

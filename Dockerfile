@@ -22,14 +22,13 @@ COPY --from=build /app/dist ./dist
 USER node
 EXPOSE 3010
 # The server binds 127.0.0.1 by default (loopback only). To serve clients from
-# outside the container, the operator must set ALL of:
+# outside the container, the operator must set BOTH:
 #   INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0
-#   INFRAWEAVER_MCP_AUTH_TOKEN=<a strong random token>
 #   INFRAWEAVER_MCP_ALLOWED_ORIGINS=<comma-separated browser origins>
-# The entrypoint refuses to boot if exposed (non-loopback) without a token, since
-# /mcp proxies infraweaver Cloud under this server's single org token, or without
-# an origin allow-list. The
-# healthcheck below hits 127.0.0.1 and works regardless of the bind address.
+# The entrypoint refuses to boot if exposed (non-loopback) without an origin
+# allow-list. The server holds no token: each client sends its own infraweaver
+# token as the bearer on /mcp, and that token is what the Cloud is asked with.
+# The healthcheck below hits 127.0.0.1 and works regardless of the bind address.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3010)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/http.js"]

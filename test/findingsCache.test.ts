@@ -270,4 +270,13 @@ describe("infraweaverClient.getJsonConditional", () => {
     assert.match(scope, /^[0-9a-f]{32}$/);
     assert.ok(!scope.includes("iwvr_"));
   });
+
+  it("gives each token, and each Cloud, its own scope — the findings cache key is built from it", () => {
+    const scopeOf = (apiUrl: string, apiToken: string) =>
+      new infraweaverClient({ apiUrl, apiToken, timeoutMs: 500 } as never).cacheScope;
+    const a = scopeOf("https://cloud.example", "iwvr_clientA_0123456789abcdef");
+    assert.equal(a, scopeOf("https://cloud.example", "iwvr_clientA_0123456789abcdef"));
+    assert.notEqual(a, scopeOf("https://cloud.example", "iwvr_clientB_fedcba9876543210"));
+    assert.notEqual(a, scopeOf("https://other.example", "iwvr_clientA_0123456789abcdef"));
+  });
 });

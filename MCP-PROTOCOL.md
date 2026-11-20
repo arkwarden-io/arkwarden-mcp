@@ -43,7 +43,7 @@ revision*. We are on both, as of 2026-09-05.
 | Multi Round-Trip Requests replace server-initiated requests | No impact — we never initiate |
 | Tasks moved to the `io.modelcontextprotocol/tasks` extension | No impact — fast reads only |
 | **Deprecated:** Roots, Sampling, Logging (12-month window) | No impact — none used |
-| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — static bearer token |
+| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — static bearer token: on the HTTP transport, the caller's own infraweaver token (see Authentication below) |
 
 Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
 
@@ -72,6 +72,21 @@ Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specificati
 
 Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
 `StdioServerTransport`, no `sessionIdGenerator`, no `/server-legacy` shim.
+
+## Authentication
+
+- **HTTP transport:** the `Authorization: Bearer iwvr_…` header on `/mcp` is the caller's
+  own infraweaver token. The gate checks the scheme and the token's shape, answers `401`
+  (JSON-RPC error `-32001`, `WWW-Authenticate: Bearer`) otherwise — before the body is read
+  — and hands the token to the per-request server factory (`req.auth` → the SDK's
+  `authInfo`). That server asks the Cloud with that token and no other. The server holds no
+  token of its own and has no shared-token fallback. This is a static bearer, not the
+  spec's OAuth authorization flow; the token is opaque to the SDK, which does no
+  verification of it, and the Cloud is what accepts or rejects it.
+- **stdio transport:** one local user, so the token configured in
+  `INFRAWEAVER_API_TOKEN` is used, as before.
+- Per-request servers share nothing but the findings cache, whose key starts with a hash of
+  the Cloud URL and the caller's token. Tokens are never logged or echoed.
 
 ## Conformance notes
 

@@ -14,7 +14,7 @@
  * re-enabled legacy path would pass every other test here.
  */
 import assert from "node:assert/strict";
-import { request as httpRequest } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { after, describe, it } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -26,6 +26,17 @@ const config = {
   timeoutMs: 1000,
   enableWriteTools: false,
 };
+
+/** Two different callers' tokens, and one the Cloud rejects. */
+const TOKEN_A = "iwvr_clientA_0123456789abcdef";
+const TOKEN_B = "iwvr_clientB_fedcba9876543210";
+const TOKEN_REJECTED = "iwvr_rejected_aaaaaaaaaaaaaaaa";
+/** What the server's own config holds in one test: it must never be used. */
+const TOKEN_SERVER = "iwvr_serverown_zzzzzzzzzzzzzzzz";
+
+function bearer(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` };
+}
 
 type Running = { url: string; port: number; close: () => Promise<void> };
 const running: Running[] = [];
@@ -48,7 +59,6 @@ async function start(overrides: Partial<HttpAppOptions> = {}): Promise<Running> 
   const { app, close } = createHttpApp({
     config,
     host: "127.0.0.1",
-    authToken: null,
     allowedHosts: [],
     allowedOrigins: [],
     maxInflight: 8,
@@ -76,7 +86,10 @@ after(async () => {
 /** A real 2026-07-28 client against the running app. Pinned to the revision,
  *  not `auto`: the client's default negotiation is the 2025 connect sequence,
  *  which this server refuses by design (see the legacy case below). */
-async function connect(url: string, headers: Record<string, string> = {}): Promise<Client> {
+async function connect(
+  url: string,
+  headers: Record<string, string> = bearer(TOKEN_A),
+): Promise<Client> {
   const client = new Client(
     { name: "httpApp-test", version: "0.0.0" },
     { versionNegotiation: { mode: { pin: "2026-07-28" } } },
@@ -101,7 +114,7 @@ const ALL_TOOLS = [
 
 describe("healthz", () => {
   it("is open and reports only that the service is up", async () => {
-    const { url } = await start({ authToken: "secret-token" });
+    const { url } = await start();
     const res = await fetch(`${url}/healthz`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { status: "ok", service: "infraweaver-mcp" });
@@ -204,7 +217,11 @@ describe("/mcp — the 2026-07-28 surface", () => {
     const { url } = await start();
     const res = await fetch(`${url}/mcp`, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...bearer(TOKEN_A),
+      },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
@@ -224,7 +241,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
   it("answers GET and DELETE /mcp with a JSON-RPC 405 — there are no sessions to stream or end", async () => {
     const { url } = await start();
     for (const method of ["GET", "DELETE"]) {
-      const res = await fetch(`${url}/mcp`, { method });
+      const res = await fetch(`${url}/mcp`, { method, headers: bearer(TOKEN_A) });
       assert.equal(res.status, 405, method);
       const body = (await res.json()) as { error: { code: number; message: string } };
       assert.equal(body.error.code, -32000);
@@ -248,6 +265,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
             "content-type": "application/json",
             accept: "application/json, text/event-stream",
             host: "evil.example",
+            ...bearer(TOKEN_A),
           },
         },
         (res) => {
@@ -265,7 +283,11 @@ describe("/mcp — the 2026-07-28 surface", () => {
     const { url } = await start({ maxInflight: 0 });
     const res = await fetch(`${url}/mcp`, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...bearer(TOKEN_A),
+      },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     assert.equal(res.status, 503);
@@ -286,12 +308,14 @@ describe("/mcp — the 2026-07-28 surface", () => {
 });
 
 describe("bearer gate", () => {
-  it("401s /mcp without a token, with the wrong token, and with a non-Bearer scheme", async () => {
-    const { url } = await start({ authToken: "secret-token" });
+  it("401s /mcp without a token, with a mis-shaped token, and with a non-Bearer scheme", async () => {
+    const { url } = await start();
     const attempts: Record<string, string>[] = [
       {},
       { authorization: "Bearer wrong-token" },
-      { authorization: "Basic secret-token" },
+      { authorization: "Bearer iwvr_short" },
+      { authorization: `Basic ${TOKEN_A}` },
+      { authorization: TOKEN_A },
     ];
     for (const headers of attempts) {
       const res = await fetch(`${url}/mcp`, {
@@ -300,15 +324,16 @@ describe("bearer gate", () => {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
       });
       assert.equal(res.status, 401, JSON.stringify(headers));
+      assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer /);
       const body = (await res.json()) as { error: { code: number }; id: unknown };
       assert.equal(body.error.code, -32001);
       assert.equal(body.id, null);
     }
   });
 
-  it("serves a modern client that sends the exact token", async () => {
-    const { url } = await start({ authToken: "secret-token" });
-    const client = await connect(url, { authorization: "Bearer secret-token" });
+  it("serves a modern client that sends a well-formed token", async () => {
+    const { url } = await start();
+    const client = await connect(url, bearer(TOKEN_A));
     try {
       const { tools } = await client.listTools();
       assert.equal(tools.length, ALL_TOOLS.length);
@@ -317,8 +342,18 @@ describe("bearer gate", () => {
     }
   });
 
+  it("refuses a client with no token even when the server's own config holds one", async () => {
+    const { url } = await start({ config: { ...config, apiToken: TOKEN_SERVER } });
+    const res = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.equal(res.status, 401);
+  });
+
   it("leaves /healthz reachable without the token — a container healthcheck has none", async () => {
-    const { url } = await start({ authToken: "secret-token" });
+    const { url } = await start();
     assert.equal((await fetch(`${url}/healthz`)).status, 200);
   });
 });
@@ -356,7 +391,7 @@ describe("CORS", () => {
   });
 
   it("answers an OPTIONS request 403 when CORS is off, before the body parser and the bearer gate", async () => {
-    const { url } = await start({ authToken: "secret-token" });
+    const { url } = await start();
     // A malformed 3 MB body: were it parsed, the answer would be the JSON parse error (400).
     const res = await fetch(`${url}/mcp`, {
       method: "OPTIONS",
@@ -369,7 +404,7 @@ describe("CORS", () => {
   });
 
   it("answers an OPTIONS request from an unlisted origin 403 even with CORS on, and without a token", async () => {
-    const { url } = await start({ allowedOrigins: ["https://ide.example"], authToken: "secret-token" });
+    const { url } = await start({ allowedOrigins: ["https://ide.example"] });
     const res = await fetch(`${url}/mcp`, {
       method: "OPTIONS",
       headers: { "content-type": "application/json", origin: "https://evil.example" },
@@ -380,10 +415,7 @@ describe("CORS", () => {
   });
 
   it("lets an allowed origin's preflight past the bearer gate — a preflight carries no Authorization", async () => {
-    const { url } = await start({
-      allowedOrigins: ["https://ide.example"],
-      authToken: "secret-token",
-    });
+    const { url } = await start({ allowedOrigins: ["https://ide.example"] });
     const res = await fetch(`${url}/mcp`, {
       method: "OPTIONS",
       headers: { origin: "https://ide.example", "access-control-request-method": "POST" },
@@ -409,6 +441,7 @@ async function rawPost(
         headers: {
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
+          ...bearer(TOKEN_A),
           ...headers,
         },
       },
@@ -462,15 +495,13 @@ describe("INFRAWEAVER_MCP_ALLOWED_HOSTS entries", () => {
   it("accept a host:port entry, matching on the hostname", async () => {
     const { port } = await start({
       host: "0.0.0.0",
-      authToken: "secret-token",
       allowedHosts: ["mcp.example.com:3010", "[::1]:3010"],
     });
-    const authorization = "Bearer secret-token";
     for (const host of ["mcp.example.com:3010", "mcp.example.com", "[::1]:3010"]) {
-      const res = await rawPost(port, { host, authorization });
+      const res = await rawPost(port, { host });
       assert.notEqual(res.status, 403, host);
     }
-    assert.equal((await rawPost(port, { host: "evil.example", authorization })).status, 403);
+    assert.equal((await rawPost(port, { host: "evil.example" })).status, 403);
   });
 });
 
@@ -530,13 +561,13 @@ describe("nothing is read before the bearer check", () => {
   }
 
   it("answers 401 to a stalled, unauthenticated body without waiting for it", async () => {
-    const { port } = await start({ authToken: "secret-token" });
+    const { port } = await start();
     const result = await stalledPost(port, {}, 3_900_000);
     assert.equal(result.status, 401);
   });
 
   it("answers a malformed unauthenticated body with 401, not a parse error", async () => {
-    const { url } = await start({ authToken: "secret-token" });
+    const { url } = await start();
     const res = await fetch(`${url}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -550,7 +581,17 @@ describe("nothing is read before the bearer check", () => {
     // Two stalled bodies: the first holds the only slot, the second is refused at once.
     const first = new Promise<void>((resolve) => {
       const req = httpRequest(
-        { host: "127.0.0.1", port, path: "/mcp", method: "POST", headers: { "content-type": "application/json", "content-length": "1000000" } },
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/mcp",
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-length": "1000000",
+            ...bearer(TOKEN_A),
+          },
+        },
         (res) => res.resume(),
       );
       req.on("error", () => {});
@@ -559,8 +600,174 @@ describe("nothing is read before the bearer check", () => {
     });
     await first;
     await new Promise((r) => setTimeout(r, 50));
-    const second = await stalledPost(port, {}, 1_000_000);
+    const second = await stalledPost(port, bearer(TOKEN_A), 1_000_000);
     assert.equal(second.status, 503);
+  });
+});
+
+/** A stand-in Cloud on a loopback port: it records which token each call carried and
+ *  answers with a finding named for the caller, so a leak between callers shows up in
+ *  the result. */
+async function startCloud(): Promise<{ url: string; calls: Array<{ path: string; authorization?: string }> }> {
+  const calls: Array<{ path: string; authorization?: string }> = [];
+  const server = createHttpServer((req, res) => {
+    const authorization = req.headers.authorization;
+    calls.push({ path: req.url ?? "", ...(authorization ? { authorization } : {}) });
+    if (authorization === `Bearer ${TOKEN_REJECTED}`) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    const rule =
+      authorization === `Bearer ${TOKEN_A}`
+        ? "ruleOfA"
+        : authorization === `Bearer ${TOKEN_B}`
+          ? "ruleOfB"
+          : "ruleOfSomeoneElse";
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        bomFormat: "CycloneDX",
+        vulnerabilities: [
+          {
+            "bom-ref": `infraweaver:finding:${rule}`,
+            id: rule,
+            ratings: [{ severity: "high" }],
+            analysis: { state: "in_triage" },
+            properties: [{ name: "infraweaver:assessability", value: "fail" }],
+          },
+        ],
+      }),
+    );
+  });
+  const port = await new Promise<number>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
+  });
+  running.push({
+    url: `http://127.0.0.1:${port}`,
+    port,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  });
+  return { url: `http://127.0.0.1:${port}`, calls };
+}
+
+async function findingsFor(client: Client, repo: string) {
+  const result = await client.callTool({
+    name: "infraweaver_findings",
+    arguments: { owner: "acme", repo },
+  });
+  return {
+    result,
+    rules: ((result.structuredContent as { findings?: Array<{ ruleId: string }> } | undefined)
+      ?.findings ?? []).map((f) => f.ruleId),
+  };
+}
+
+describe("each client's own token reaches the Cloud", () => {
+  it("asks the Cloud with the caller's token and keeps a cache entry per token", async () => {
+    const cloud = await startCloud();
+    // The server's own config holds a token too: it must never be the one sent.
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, apiToken: TOKEN_SERVER } });
+    const a = await connect(url, bearer(TOKEN_A));
+    const b = await connect(url, bearer(TOKEN_B));
+    try {
+      const first = await findingsFor(a, "isolation");
+      assert.deepEqual(first.rules, ["ruleOfA"]);
+      assert.deepEqual(
+        cloud.calls.map((c) => c.authorization),
+        [`Bearer ${TOKEN_A}`],
+      );
+
+      // The same repository for a different caller is its own Cloud call and its own
+      // answer: A's cached copy is not served to B.
+      const second = await findingsFor(b, "isolation");
+      assert.deepEqual(second.rules, ["ruleOfB"]);
+      assert.deepEqual(
+        cloud.calls.map((c) => c.authorization),
+        [`Bearer ${TOKEN_A}`, `Bearer ${TOKEN_B}`],
+      );
+
+      // Each caller's repeat is served from that caller's own entry, with no new call.
+      assert.deepEqual((await findingsFor(a, "isolation")).rules, ["ruleOfA"]);
+      assert.deepEqual((await findingsFor(b, "isolation")).rules, ["ruleOfB"]);
+      assert.equal(cloud.calls.length, 2);
+
+      assert.ok(
+        cloud.calls.every((c) => c.authorization !== `Bearer ${TOKEN_SERVER}`),
+        "the server's own token is never forwarded",
+      );
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("sends no Cloud call for a request without a token", async () => {
+    const cloud = await startCloud();
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, apiToken: TOKEN_SERVER } });
+    const res = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "infraweaver_findings", arguments: { owner: "acme", repo: "anon" } },
+      }),
+    });
+    assert.equal(res.status, 401);
+    assert.equal(cloud.calls.length, 0);
+  });
+});
+
+describe("a token never appears in a log line, a response or an error", () => {
+  it("keeps every token out of stderr, tool results and refusals, with debug logging on", async () => {
+    const cloud = await startCloud();
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, apiToken: TOKEN_SERVER } });
+
+    const written: string[] = [];
+    const realWrite = process.stderr.write;
+    const realLevel = process.env.INFRAWEAVER_MCP_LOG_LEVEL;
+    process.env.INFRAWEAVER_MCP_LOG_LEVEL = "debug";
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+
+    const seen: string[] = [];
+    // A credential that is not shaped like a token is refused, and is not echoed back.
+    const bogus = "iwvr_bogus!with!bangs_0123456789";
+    try {
+      const a = await connect(url, bearer(TOKEN_A));
+      const rejected = await connect(url, bearer(TOKEN_REJECTED));
+      try {
+        seen.push(JSON.stringify((await findingsFor(a, "logs")).result));
+        // The Cloud turns this token down: the tool says so, and does not repeat it.
+        const refused = await findingsFor(rejected, "logs");
+        assert.equal(refused.result.isError, true);
+        seen.push(JSON.stringify(refused.result));
+      } finally {
+        await a.close();
+        await rejected.close();
+      }
+      const gate = await fetch(`${url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${bogus}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      assert.equal(gate.status, 401);
+      seen.push(await gate.text(), JSON.stringify([...gate.headers]));
+    } finally {
+      process.stderr.write = realWrite;
+      if (realLevel === undefined) delete process.env.INFRAWEAVER_MCP_LOG_LEVEL;
+      else process.env.INFRAWEAVER_MCP_LOG_LEVEL = realLevel;
+    }
+
+    assert.ok(written.length > 0, "the run did log, so the check below means something");
+    const everything = [...written, ...seen].join("\n");
+    for (const secret of [TOKEN_A, TOKEN_B, TOKEN_REJECTED, TOKEN_SERVER, bogus]) {
+      assert.equal(everything.includes(secret), false, `${secret.slice(0, 14)}… leaked`);
+    }
   });
 });
 
