@@ -80,7 +80,8 @@ Things worth not regressing:
   as a human-readable text summary; `test/httpApp.test.ts` asserts both over the
   wire for every registered tool.
 - **Every tool carries annotations** (`readOnlyHint`, `openWorldHint`, and
-  `destructiveHint` on the one write tool, `infraweaver_remediate`).
+  `destructiveHint` on the one write tool, `infraweaver_remediate`, which is only
+  registered, and so only listed, when `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set).
 - **Tool order is deterministic** — fixed registration order in
   `src/tools/index.ts`. Keep it stable; append new tools at the end of their
   group rather than inserting.

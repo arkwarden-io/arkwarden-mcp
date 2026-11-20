@@ -20,17 +20,29 @@ test("isLoopbackBind rejects all-interfaces and public binds", () => {
   }
 });
 
-test("assertBindIsSafe permits loopback without a token", () => {
-  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", null));
+const ORIGINS = ["https://ide.example.com"];
+
+test("assertBindIsSafe permits loopback without a token or an origin list", () => {
+  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", null, []));
 });
 
-test("assertBindIsSafe permits a non-loopback bind WITH a strong token", () => {
-  assert.doesNotThrow(() => assertBindIsSafe("0.0.0.0", "a".repeat(MIN_EXPOSED_TOKEN_LENGTH)));
+test("assertBindIsSafe permits a non-loopback bind WITH a strong token and origins", () => {
+  assert.doesNotThrow(() =>
+    assertBindIsSafe("0.0.0.0", "a".repeat(MIN_EXPOSED_TOKEN_LENGTH), ORIGINS),
+  );
 });
 
 test("assertBindIsSafe refuses a short token off loopback, and allows one on loopback", () => {
-  assert.throws(() => assertBindIsSafe("0.0.0.0", "s3cret"), /at least 32/);
-  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", "s3cret"));
+  assert.throws(() => assertBindIsSafe("0.0.0.0", "s3cret", ORIGINS), /at least 32/);
+  assert.doesNotThrow(() => assertBindIsSafe("127.0.0.1", "s3cret", []));
+});
+
+test("assertBindIsSafe refuses a non-loopback bind without an origin allow-list", () => {
+  const token = "a".repeat(MIN_EXPOSED_TOKEN_LENGTH);
+  assert.throws(
+    () => assertBindIsSafe("0.0.0.0", token, []),
+    /INFRAWEAVER_MCP_ALLOWED_ORIGINS is unset/,
+  );
 });
 
 test("isLoopbackBind is not fooled by a hostname that starts with 127.", () => {
@@ -43,7 +55,7 @@ test("isLoopbackBind is not fooled by a hostname that starts with 127.", () => {
 });
 
 test("assertBindIsSafe refuses a non-loopback bind without a token", () => {
-  assert.throws(() => assertBindIsSafe("0.0.0.0", null), /open proxy/);
+  assert.throws(() => assertBindIsSafe("0.0.0.0", null, ORIGINS), /open proxy/);
 });
 
 test("bearerMatches accepts the exact token and rejects everything else", () => {

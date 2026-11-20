@@ -15,10 +15,14 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an
 | `infraweaver_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
 | `infraweaver_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
 | `infraweaver_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
-| `infraweaver_remediate` | org token (`remediate:write`) | **Write.** Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
+| `infraweaver_remediate` | org token (`remediate:write`) | **Write, off by default** (set `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1`). Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
 | `infraweaver_remediation_status` | org token (`remediate:write`) | Poll a dispatched remediation's lifecycle (requested → open → merged/…). |
 
 All tools are read-only **except `infraweaver_remediate`**, the single write path — it triggers a infraweaver fix run that OPENS a PR for a human (it never merges), and needs a token carrying the `remediate:write` scope plus the infraweaver GitHub App installed on the org. The two token-free tools work the moment the server starts; the rest need a token.
+
+**Write tools are off by default.** Until you set `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` (or `true`), `infraweaver_remediate` is not registered: it does not appear in the tool listing and a call to it is refused as an unknown tool. `infraweaver_remediation_status` only reads, so it is always listed.
+
+**Migrating:** an existing setup that relies on `infraweaver_remediate` must add `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` to the server's environment, for example in the `env` block of your `mcp.json`. Read tools are unchanged.
 
 ## Requirements
 
@@ -37,11 +41,12 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
 | `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
 | `INFRAWEAVER_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
+| `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `infraweaver_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
 | `PORT` | `3010` | HTTP transport only. |
-| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` is **required**, and at least 32 characters (the server refuses to boot without it). |
+| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_AUTH_TOKEN` (at least 32 characters) **and** `INFRAWEAVER_MCP_ALLOWED_ORIGINS` are **required** (the server refuses to boot without them). |
 | `INFRAWEAVER_MCP_AUTH_TOKEN` | *(none)* | Bearer token required on `/mcp` when set. Mandatory for a non-loopback bind; optional extra hardening on loopback. The check runs before the request body is read, so an unauthenticated caller costs no memory. `/healthz` stays open and reports only that the process is up. |
 | `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
-| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off)* | HTTP transport CORS origin allow-list (browser clients), as full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. |
+| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off on loopback)* | HTTP transport CORS origin allow-list (browser clients), as comma-separated full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. **Required** for a non-loopback bind: the server refuses to boot without it. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
 
 ## Install & build
@@ -107,15 +112,18 @@ It binds **loopback only** by default, ships with DNS-rebinding protection on by
 
 The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
-To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0` **and** a bearer token — the server refuses to boot exposed-without-auth, because `/mcp` proxies infraweaver Cloud under this server's single org token:
+To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`, a bearer token **and** an origin allow-list — the server refuses to boot exposed-without-auth (`/mcp` proxies infraweaver Cloud under this server's single org token) and refuses to boot exposed without naming which origins may call it:
 
 ```bash
 INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0 \
 INFRAWEAVER_MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
+INFRAWEAVER_MCP_ALLOWED_ORIGINS=https://ide.example.com \
   npm run start:http
 ```
 
-Clients then send `Authorization: Bearer <token>` on every `/mcp` request. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer; the bearer token is the minimum bar.)
+Clients then send `Authorization: Bearer <token>` on every `/mcp` request.
+
+**Migrating:** a non-loopback deployment that did not set `INFRAWEAVER_MCP_ALLOWED_ORIGINS` now fails at boot with an error naming it. Set it to the origins your browser clients use; loopback binds are unchanged. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer; the bearer token is the minimum bar.)
 
 ## Develop & test
 
@@ -150,8 +158,8 @@ Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any 
 Releases are automated with [release-please](https://github.com/googleapis/release-please),
 driven by [Conventional Commits](https://www.conventionalcommits.org/):
 
-- `feat: …` → minor bump · `fix: …` → patch bump · `feat!:` / `BREAKING CHANGE:` →
-  (pre-1.0) minor bump. `chore:`/`test:` are hidden from the changelog.
+- Before 1.0 the config bumps the patch for both: `feat: …` and `fix: …` → patch bump;
+  `feat!:` / `BREAKING CHANGE:` → minor bump. `chore:`/`test:` are hidden from the changelog.
 - On each push to `main`, the `release-please` workflow maintains a **release PR**
   that bumps the version and updates `CHANGELOG.md`.
 - Merging that PR cuts a GitHub release + git tag, which triggers the guarded
@@ -179,11 +187,11 @@ Two trusted-publishing facts that outlive any single release:
 
 ## Security model
 
-- Almost entirely read-only. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
+- Almost entirely read-only, and write tools are off unless `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
 - The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built.
 - `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
 - The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
-- The HTTP transport binds loopback by default and **refuses to boot** on a non-loopback interface without a bearer token (`INFRAWEAVER_MCP_AUTH_TOKEN`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
+- The HTTP transport binds loopback by default and **refuses to boot** on a non-loopback interface without a bearer token (`INFRAWEAVER_MCP_AUTH_TOKEN`) or an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
 
 ## License
 

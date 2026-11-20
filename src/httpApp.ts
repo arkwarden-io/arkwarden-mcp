@@ -91,39 +91,41 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   const app = express();
   app.disable("x-powered-by");
 
-  // Opt-in CORS for browser clients. The SDK validates Origin; it does not emit
-  // the response headers a browser needs, so those stay here.
-  if (allowedOrigins.length > 0) {
-    app.use((req, res, next) => {
-      const origin = req.headers.origin;
-      const allowed = Boolean(origin && allowedOrigins.includes(origin));
-      if (allowed && origin) {
-        res.setHeader("Access-Control-Allow-Origin", origin);
-        res.setHeader("Vary", "Origin");
-        res.setHeader(
-          "Access-Control-Allow-Headers",
-          "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name",
-        );
-        res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-      }
-      if (req.method === "OPTIONS") {
-        // Only answer the preflight affirmatively for an allowed origin; otherwise let
-        // it fall through (no CORS headers set → the browser blocks it anyway).
-        res.sendStatus(allowed ? 204 : 403);
-        return;
-      }
-      next();
-    });
-  }
+  // Opt-in CORS for browser clients, and the ONLY place an OPTIONS request is
+  // answered. The SDK validates Origin; it does not emit the response headers a
+  // browser needs, so those stay here. A preflight is never passed on: the SDK app
+  // would read and parse its body before answering, ahead of the bearer gate and
+  // the in-flight cap. It is answered 204 for a configured origin and 403 for
+  // anyone else (including every caller when CORS is off), with no CORS headers
+  // and no detail, and the connection is closed when a body was announced.
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    const allowed = Boolean(origin && allowedOrigins.includes(origin));
+    if (allowed && origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name",
+      );
+      res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    }
+    if (req.method === "OPTIONS") {
+      const hasBody =
+        req.headers["transfer-encoding"] !== undefined ||
+        (req.headers["content-length"] !== undefined && req.headers["content-length"] !== "0");
+      if (hasBody) res.set("Connection", "close");
+      res.status(allowed ? 204 : 403).end();
+      return;
+    }
+    next();
+  });
 
   // Bearer auth on the MCP endpoint whenever a token is configured (required for a
   // non-loopback bind; optional hardening on loopback). Registered on the /mcp path
   // only so /healthz stays reachable by a container platform's healthcheck.
   if (authToken) {
     app.use("/mcp", (req, res, next) => {
-      // CORS preflight carries no Authorization header by design — let it through
-      // (the CORS middleware above already answered it for allowed origins).
-      if (req.method === "OPTIONS") return next();
       if (!bearerMatches(req.headers.authorization, authToken)) {
         // `Connection: close`: the unread body is not drained for a caller that
         // has not authenticated.
@@ -152,8 +154,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // Cap simultaneous in-flight requests so a flood can't exhaust memory. With
   // no sessions, concurrency is the only thing to bound.
   let inflight = 0;
-  app.use("/mcp", (req, res, next) => {
-    if (req.method === "OPTIONS") return next();
+  app.use("/mcp", (_req, res, next) => {
     if (inflight >= maxInflight) {
       res.set("Connection", "close");
       res.status(503).json({

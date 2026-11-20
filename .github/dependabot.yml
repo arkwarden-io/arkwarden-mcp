@@ -9,6 +9,10 @@ updates:
     cooldown:
       default-days: 1
     open-pull-requests-limit: 5
+    # The runtime floor is Node 20, so the types stay on 20 (package.json).
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-tooling:
         patterns:

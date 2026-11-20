@@ -35,7 +35,7 @@ const outputShape = {
   verified: z
     .boolean()
     .describe(
-      "Authentic and intact: integrityVerified AND provenanceConfirmed is true (the key matches a built-in or operator-configured infraweaver pin). False for a bundle anyone could have signed with their own key, for unsigned bundles, and when the only match is the per-call expectedFingerprint.",
+      "Authentic and intact: integrityVerified AND provenanceConfirmed is true (the key matches a pin in INFRAWEAVER_EVIDENCE_FINGERPRINTS, or a published infraweaver pin once the server ships one; it ships none yet). False for a bundle anyone could have signed with their own key, for unsigned bundles, and when the only match is the per-call expectedFingerprint.",
     ),
   integrityVerified: z
     .boolean()
@@ -48,13 +48,13 @@ const outputShape = {
     .boolean()
     .nullable()
     .describe(
-      "true only when the key's fingerprint matches a built-in published infraweaver pin or one set in INFRAWEAVER_EVIDENCE_FINGERPRINTS; false when it matches no pin, or ONLY the caller's expectedFingerprint (see pinSource); null when no pin exists at all.",
+      "true only when the key's fingerprint matches one set in INFRAWEAVER_EVIDENCE_FINGERPRINTS (the server ships no published infraweaver pin yet); false when it matches no pin, or ONLY the caller's expectedFingerprint (see pinSource); null when no pin exists at all.",
     ),
   pinSource: z
     .enum(["builtin", "env", "caller"])
     .nullable()
     .describe(
-      "Which pin matched the key: the built-in infraweaver pins, the operator's INFRAWEAVER_EVIDENCE_FINGERPRINTS, or only the per-call expectedFingerprint (\"caller\" — a key match, not infraweaver provenance). Null when nothing matched.",
+      "Which pin matched the key: the published infraweaver pins (none ship yet), the operator's INFRAWEAVER_EVIDENCE_FINGERPRINTS, or only the per-call expectedFingerprint (\"caller\" — a key match, not infraweaver provenance). Null when nothing matched.",
     ),
   contentHash: z.string().nullable(),
   recomputedHash: z.string(),
@@ -97,7 +97,7 @@ const inputShape = {
     .string()
     .optional()
     .describe(
-      "An SPKI sha256 fingerprint to check the signing key against. EXTENDS the server's built-in published pins and the INFRAWEAVER_EVIDENCE_FINGERPRINTS env allow-list, but a match on this argument ALONE is reported as matching the fingerprint you supplied (pinSource \"caller\"), not as infraweaver provenance — provenanceConfirmed stays false.",
+      "An SPKI sha256 fingerprint to check the signing key against. EXTENDS the server's published pins (none ship yet) and the INFRAWEAVER_EVIDENCE_FINGERPRINTS env allow-list, but a match on this argument ALONE is reported as matching the fingerprint you supplied (pinSource \"caller\"), not as infraweaver provenance — provenanceConfirmed stays false.",
     ),
 } as const;
 
@@ -170,7 +170,7 @@ export function registerVerifyEvidence(server: McpServer): void {
         "Verify a infraweaver CLOUD evidence bundle offline: recompute its content hash and check the embedded " +
         "Ed25519 signature — no network, no token. IMPORTANT: a valid signature only proves the bundle " +
         "was signed by whatever key it embeds. provenanceConfirmed is true only when the key matches a " +
-        "built-in infraweaver pin or one the operator set in INFRAWEAVER_EVIDENCE_FINGERPRINTS. " +
+        "pin the operator set in INFRAWEAVER_EVIDENCE_FINGERPRINTS (the server ships no published pin yet). " +
         "expectedFingerprint checks the key against a fingerprint YOU supply; a match on it alone is " +
         "reported as such (pinSource \"caller\"), never as infraweaver provenance. " +
         "`verified` is true only for an AUTHENTIC bundle (intact AND the key matches a pin); `integrityVerified` is intact-but-unattributed, " +

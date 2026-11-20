@@ -58,6 +58,11 @@ Every tool is read-only **except `infraweaver_remediate`**, which dispatches a f
 OPENS a PR for a human — it never merges. It needs an org token carrying `remediate:write` plus
 the GitHub App installed on the org. `infraweaver_remediation_status` polls it.
 
+Write tools are **off by default**: `registerAllTools` registers `infraweaver_remediate` (so it is
+not listed and cannot be called) only when `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is `1` or `true`
+(`Config.enableWriteTools`). Any new tool that changes state in the Cloud goes behind the same
+flag; read tools, `infraweaver_remediation_status` included, are always registered.
+
 Keep it a thin, credential-light POST: this server holds no GitHub App token and no cloud
 credential of its own, and the moment a tool here can do more than ask the Cloud to open a PR,
 the threat model of handing an agent an `iwvr_` token changes. If you add a tool, the default is
@@ -80,6 +85,8 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 - A non-loopback bind (`INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0`) **requires**
   `INFRAWEAVER_MCP_AUTH_TOKEN`; the server refuses to boot without it. Do not soften that to a
   warning.
+- A non-loopback bind also **requires** `INFRAWEAVER_MCP_ALLOWED_ORIGINS`; there is no
+  allow-any-origin escape hatch. Loopback needs neither.
 - `INFRAWEAVER_MCP_ALLOWED_HOSTS` is a DNS-rebinding Host allow-list, defaulting to loopback.
 - `/healthz` stays open; `/mcp` does not.
 - The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` is the only thing bounding

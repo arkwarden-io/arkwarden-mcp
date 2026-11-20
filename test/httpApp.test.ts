@@ -24,6 +24,7 @@ const config = {
   apiUrl: "https://cloud.example",
   apiToken: null,
   timeoutMs: 1000,
+  enableWriteTools: false,
 };
 
 type Running = { url: string; port: number; close: () => Promise<void> };
@@ -86,12 +87,12 @@ async function connect(url: string, headers: Record<string, string> = {}): Promi
   return client;
 }
 
+/** What a server lists with write tools off, which is the default. */
 const ALL_TOOLS = [
   "infraweaver_crosswalk",
   "infraweaver_evidence_export",
   "infraweaver_findings",
   "infraweaver_health_score",
-  "infraweaver_remediate",
   "infraweaver_remediation_status",
   "infraweaver_run_context",
   "infraweaver_verify_evidence",
@@ -135,6 +136,49 @@ describe("/mcp — the 2026-07-28 surface", () => {
         assert.ok(tool.outputSchema, `${tool.name} has no outputSchema`);
         assert.ok(tool.annotations, `${tool.name} has no annotations`);
       }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("does not list the write tool unless write tools are enabled", async () => {
+    const { url } = await start();
+    const client = await connect(url);
+    try {
+      const { tools } = await client.listTools();
+      assert.ok(!tools.some((t) => t.name === "infraweaver_remediate"));
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("lists the write tool when write tools are enabled", async () => {
+    const { url } = await start({ config: { ...config, enableWriteTools: true } });
+    const client = await connect(url);
+    try {
+      const { tools } = await client.listTools();
+      assert.deepEqual(
+        tools.map((t) => t.name).sort(),
+        [...ALL_TOOLS, "infraweaver_remediate"].sort(),
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses to call the write tool when write tools are off", async () => {
+    const { url } = await start();
+    const client = await connect(url);
+    try {
+      const result = await client
+        .callTool({
+          name: "infraweaver_remediate",
+          arguments: { owner: "acme", repo: "core", concernIds: ["c1"] },
+        })
+        .catch((e: unknown) => e);
+      const refused =
+        result instanceof Error || (result as { isError?: boolean }).isError === true;
+      assert.ok(refused, "an unlisted write tool must not run");
     } finally {
       await client.close();
     }
@@ -309,6 +353,30 @@ describe("CORS", () => {
     });
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.get("access-control-allow-origin"), null);
+  });
+
+  it("answers an OPTIONS request 403 when CORS is off, before the body parser and the bearer gate", async () => {
+    const { url } = await start({ authToken: "secret-token" });
+    // A malformed 3 MB body: were it parsed, the answer would be the JSON parse error (400).
+    const res = await fetch(`${url}/mcp`, {
+      method: "OPTIONS",
+      headers: { "content-type": "application/json", origin: "https://ide.example" },
+      body: `{"x":${"a".repeat(3_000_000)}`,
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+    assert.equal(await res.text(), "");
+  });
+
+  it("answers an OPTIONS request from an unlisted origin 403 even with CORS on, and without a token", async () => {
+    const { url } = await start({ allowedOrigins: ["https://ide.example"], authToken: "secret-token" });
+    const res = await fetch(`${url}/mcp`, {
+      method: "OPTIONS",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: "{not json",
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
   });
 
   it("lets an allowed origin's preflight past the bearer gate — a preflight carries no Authorization", async () => {
