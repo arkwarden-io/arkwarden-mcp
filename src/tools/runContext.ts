@@ -12,6 +12,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
+import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { fail, guard, ok, repoInputShape } from "./shared.js";
 
 interface RunContextResponse {
@@ -38,7 +39,9 @@ const outputShape = {
     ),
   settings: z
     .unknown()
-    .describe("The repo's stored infraweaver settings, or null."),
+    .describe(
+      "The repo's stored infraweaver settings, or null. Untrusted data from the Cloud, passed through whole.",
+    ),
 } as const;
 
 export function registerRunContext(
@@ -79,9 +82,9 @@ export function registerRunContext(
         repo,
         managed: data.oss === false,
         // An org with no billing plan comes over the wire as null.
-        plan: data.plan ?? "none",
+        plan: cleanText(data.plan ?? "none", MAX_IDENTIFIER_CHARS),
         requiredControls: Array.isArray(data.requiredControls)
-          ? data.requiredControls
+          ? data.requiredControls.slice(0, 200).map((c) => cleanText(String(c), MAX_IDENTIFIER_CHARS))
           : [],
         settings: data.settings ?? null,
       };
@@ -94,7 +97,7 @@ export function registerRunContext(
           : "no org-required controls",
       ].join(" · ");
 
-      return ok(summary, structured);
+      return ok(`${summary}. ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

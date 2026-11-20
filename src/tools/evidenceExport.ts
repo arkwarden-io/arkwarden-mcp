@@ -10,6 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
+import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface EvidenceBundle {
@@ -92,12 +93,12 @@ export function registerEvidenceExport(
       const summary: Record<string, number> = {};
       for (const [verdict, count] of Object.entries(bundle.summary ?? {})) {
         if (typeof count === "number" && Number.isFinite(count))
-          summary[verdict] = count;
+          summary[cleanText(verdict, MAX_IDENTIFIER_CHARS)] = count;
       }
       const structured = {
         owner,
         repo,
-        framework: bundle.framework?.id ?? framework ?? "cyber-essentials",
+        framework: cleanText(bundle.framework?.id ?? framework ?? "cyber-essentials", MAX_IDENTIFIER_CHARS),
         generatedAt: bundle.generated_at ?? null,
         contentHash: bundle.content_hash ?? null,
         signed: Boolean(bundle.signature),
@@ -119,7 +120,7 @@ export function registerEvidenceExport(
           : ", unsigned"
       }.`;
 
-      return ok(text, structured);
+      return ok(`${text} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

@@ -201,7 +201,10 @@ export function flattenFindings(
     bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
 
   return {
-    commitSha: bom.metadata?.component?.version ?? null,
+    commitSha:
+      bom.metadata?.component?.version == null
+        ? null
+        : cleanText(String(bom.metadata.component.version), MAX_IDENTIFIER_CHARS),
     total: filtered.length,
     bySeverity,
     findings: filtered.slice(0, cap),

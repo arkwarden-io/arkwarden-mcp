@@ -311,6 +311,30 @@ describe("CORS", () => {
     assert.equal(denied.headers.get("access-control-allow-origin"), null);
   });
 
+  it("answers an OPTIONS request 403 when CORS is off, before the body parser and the bearer gate", async () => {
+    const { url } = await start({ authToken: "secret-token" });
+    // A malformed 3 MB body: were it parsed, the answer would be the JSON parse error (400).
+    const res = await fetch(`${url}/mcp`, {
+      method: "OPTIONS",
+      headers: { "content-type": "application/json", origin: "https://ide.example" },
+      body: `{"x":${"a".repeat(3_000_000)}`,
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+    assert.equal(await res.text(), "");
+  });
+
+  it("answers an OPTIONS request from an unlisted origin 403 even with CORS on, and without a token", async () => {
+    const { url } = await start({ allowedOrigins: ["https://ide.example"], authToken: "secret-token" });
+    const res = await fetch(`${url}/mcp`, {
+      method: "OPTIONS",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: "{not json",
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+  });
+
   it("lets an allowed origin's preflight past the bearer gate — a preflight carries no Authorization", async () => {
     const { url } = await start({
       allowedOrigins: ["https://ide.example"],

@@ -17,6 +17,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
+import { cleanText, MAX_IDENTIFIER_CHARS } from "../sanitize.js";
 import { guard, ok, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
 
 interface DispatchResponse {
@@ -99,6 +100,13 @@ const statusOutput = {
   createdAt: z.string(),
 } as const;
 
+/** The concern ids from the Cloud, each cleaned and bounded, at most 200. */
+function cleanList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.slice(0, 200).map((v) => cleanText(String(v), MAX_IDENTIFIER_CHARS))
+    : [];
+}
+
 export function registerRemediate(
   server: McpServer,
   client: infraweaverClient,
@@ -135,9 +143,9 @@ export function registerRemediate(
       const structured = {
         owner,
         repo,
-        remediationId: data.remediationId,
-        state: data.state,
-        concernIds: Array.isArray(data.concernIds) ? data.concernIds : [],
+        remediationId: cleanText(String(data.remediationId), MAX_IDENTIFIER_CHARS),
+        state: cleanText(String(data.state), MAX_IDENTIFIER_CHARS),
+        concernIds: cleanList(data.concernIds),
         count:
           typeof data.count === "number"
             ? data.count
@@ -179,13 +187,14 @@ export function registerRemediate(
         const structured = {
           owner,
           repo,
-          remediationId: data.id,
-          state: data.state,
+          remediationId: cleanText(String(data.id), MAX_IDENTIFIER_CHARS),
+          state: cleanText(String(data.state), MAX_IDENTIFIER_CHARS),
           terminal: Boolean(data.terminal),
           prNumber: data.prNumber ?? null,
-          branch: data.branch ?? null,
-          concernIds: Array.isArray(data.concernIds) ? data.concernIds : [],
-          createdAt: data.createdAt ?? "",
+          // Built by the Cloud from scanner output about repository content.
+          branch: data.branch == null ? null : cleanText(String(data.branch), MAX_IDENTIFIER_CHARS),
+          concernIds: cleanList(data.concernIds),
+          createdAt: cleanText(String(data.createdAt ?? ""), MAX_IDENTIFIER_CHARS),
         };
         const pr =
           structured.prNumber != null

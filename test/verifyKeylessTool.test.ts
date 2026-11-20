@@ -129,6 +129,20 @@ describe("infraweaver_verify_keyless on the success path", () => {
     assert.match(result.content[0]!.text, /^NOT VERIFIED/);
   });
 
+  it("says the signature is not bound to any file when no artifact was supplied", async () => {
+    const { run } = setup(signedBy(signer));
+    const result = await run({ bundle: {}, owner: "acme" });
+    assert.match(result.content[0]!.text, /^AUTHENTIC/);
+    assert.match(result.content[0]!.text, /NOT bound to any evidence file/);
+  });
+
+  it("refuses a repo given without an owner, because it asserts nothing", async () => {
+    const { run } = setup(signedBy(signer));
+    const result = await run({ bundle: {}, repo: "core" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /repo needs owner/);
+  });
+
   it("does not say AUTHENTIC for a verified signer when no identity was asserted", async () => {
     const { run } = setup(signedBy(signer));
     const result = await run({ bundle: {} });

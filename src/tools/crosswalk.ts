@@ -10,6 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { infraweaverClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
+import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok } from "./shared.js";
 
 const outputShape = {
@@ -17,7 +18,9 @@ const outputShape = {
   framework: z.string().nullable(),
   pack: z
     .unknown()
-    .describe("The manifest or the requested framework's control mapping."),
+    .describe(
+      "The manifest or the requested framework's control mapping. Untrusted data from the Cloud, passed through whole.",
+    ),
 } as const;
 
 const inputShape = {
@@ -59,9 +62,9 @@ export function registerCrosswalk(
         pack,
       };
       const summary = framework
-        ? `Crosswalk mapping for ${framework}.`
+        ? `Crosswalk mapping for ${cleanText(framework, MAX_IDENTIFIER_CHARS)}.`
         : "Crosswalk manifest (available frameworks + entitlement).";
-      return ok(summary, structured);
+      return ok(`${summary} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

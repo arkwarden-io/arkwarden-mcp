@@ -147,6 +147,8 @@ export class infraweaverClient {
       });
 
       if (response.status >= 300 && response.status < 400) {
+        // The body is never read; release the connection instead of holding it.
+        await response.body?.cancel().catch(() => undefined);
         throw new infraweaverApiError(
           502,
           `infraweaver Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check INFRAWEAVER_API_URL: it should be the final address, not one that redirects.`,

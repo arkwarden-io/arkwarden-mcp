@@ -34,7 +34,9 @@ export function keylessVerdict(
   identityAsserted: boolean,
 ): string {
   if (!result.verified) return "NOT VERIFIED — see issues.";
-  const binds = result.digestMatches ? " and binds the supplied evidence" : "";
+  const binds = result.digestMatches
+    ? " and binds the supplied evidence"
+    : "; NOT bound to any evidence file (pass the raw evidence bytes as artifact to bind one)";
   if (!identityAsserted) {
     return (
       `SIGNED BY A GITHUB ACTIONS WORKFLOW (identity not asserted) — ${result.identityUri ?? "an unidentified workflow"}` +
@@ -78,11 +80,15 @@ const inputShape = {
   owner: z
     .string()
     .optional()
-    .describe("Assert the signing workflow belongs to this repo owner."),
+    .describe(
+      "Assert the signing workflow belongs to this repo owner. A prefix check on the certificate identity: ANY workflow file on ANY ref (a pull request included) under the owner passes. Use expectedIdentityUri to pin the workflow and branch.",
+    ),
   repo: z
     .string()
     .optional()
-    .describe("Assert the signing workflow belongs to this repo name."),
+    .describe(
+      "Narrow the owner assertion to this repo name (requires owner). Same prefix check: any workflow and ref in that repo passes.",
+    ),
   expectedIdentityUri: z
     .string()
     .optional()
@@ -113,6 +119,12 @@ export function registerVerifyKeyless(
     guard(
       "infraweaver_verify_keyless",
       async ({ bundle, artifact, owner, repo, expectedIdentityUri }) => {
+        if (repo && !owner) {
+          return fail(
+            "repo needs owner: a repo name alone asserts nothing about who signed. Pass owner too, or expectedIdentityUri.",
+          );
+        }
+
         let parsed: Bundle;
         if (typeof bundle === "string") {
           try {
