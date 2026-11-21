@@ -26,10 +26,12 @@ and committing the result; never hand-edit it, and never rename it to a plain lo
 ## Gates
 
 ```bash
-npm run typecheck:all && npm test && npm run build
+npm run typecheck:all && npm run knip && npm run lint && npm run test:coverage && npm run build
 ```
 
-There is **no linter or formatter in this repo** — no `biome.json`, no ESLint. Style is whatever
+That mirrors CI (`.github/workflows/ci.yml`, which also runs `lint:lockfile` and the smoke test).
+`npm test` is the same suite without the coverage floors. `npm run lint` is `biome lint .` (rules
+in `biome.json`); there is **no formatter** (it is disabled there) and no ESLint. Style is whatever
 the surrounding file does; don't introduce a formatter as a side effect of another change.
 
 `npm run smoke` builds and boots the server for real (`scripts/smoke.mjs`) — worth running after
@@ -108,8 +110,10 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 ## Wire shapes are hand-written here, and nothing catches drift
 
 This repo does **not** depend on `@infraweaver-io/report-contract`. `src/tools/findings.ts`
-declares its own `findingShape` and its own severity enum; the other tools parse Cloud responses
-with local zod schemas. That is a deliberate consequence of shipping a standalone npm package to
+declares its own `findingShape` and its own severity enum. `findings`, `evidence_export` and
+`remediate` parse Cloud responses with local zod schemas (`parseCloudResponse` in
+`src/tools/shared.ts`); `health_score` and `run_context` hand-check only the fields they read, and
+`crosswalk` passes the pack through unparsed. That is a deliberate consequence of shipping a standalone npm package to
 third-party MCP clients — but it means a Cloud API change reaches this server as a runtime parse
 failure in a customer's editor, with no build or test failing first.
 
