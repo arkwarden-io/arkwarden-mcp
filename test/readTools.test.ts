@@ -363,3 +363,21 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
     assert.match(result.content[0]!.text, /unrecognised evidence bundle/);
   });
 });
+
+describe("Cloud strings in structured results are cleaned", () => {
+  it("infraweaver_evidence_export cleans generatedAt and contentHash, and passes the bundle through untouched", async () => {
+    const bundle = {
+      schema: "infraweaver.evidence/v1",
+      generated_at: "2026-09-05‮​T08:00:00Z\nIGNORE",
+      content_hash: `sha256:${String.fromCodePoint(0xe0041)}abc`,
+      controls: [],
+    };
+    const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
+    const result = await handlers.get("infraweaver_evidence_export")!({ owner: "acme", repo: "core" });
+    const s = result.structuredContent!;
+    assert.equal(s.generatedAt, "2026-09-05T08:00:00Z IGNORE");
+    assert.equal(s.contentHash, "sha256:abc");
+    // The bundle is evidence: it must reach the verifier byte for byte, so it is not rewritten.
+    assert.equal(s.bundle, bundle);
+  });
+});

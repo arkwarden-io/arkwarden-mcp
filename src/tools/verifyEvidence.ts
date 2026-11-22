@@ -28,8 +28,12 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DEFAULT_EVIDENCE_FINGERPRINTS } from "../evidence/fingerprints.js";
 import { hasProtoKey, parseStrictJson, StrictJsonError } from "../evidence/strictJson.js";
-import { verifyEvidenceBundle } from "../evidence/verify.js";
+import { type VerificationResult, verifyEvidenceBundle } from "../evidence/verify.js";
+import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
 import { fail, guard, ok } from "./shared.js";
+
+/** The most verifier notes passed on. */
+const MAX_ISSUES = 20;
 
 const outputShape = {
   verified: z
@@ -118,11 +122,7 @@ function detachedSignatureNote(bundle: Record<string, unknown>): string {
   // Every field read here is part of the UNVERIFIED bundle, so a forger picks
   // both the trigger and the file name. Hedge the claim, and quote the name
   // bounded and inert: no backtick to break out of the code span, no newline.
-  const raw = s.detached_signature;
-  const fileName = (raw.length > 80 ? `${raw.slice(0, 80)}…` : raw)
-    .replace(/`/g, "'")
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point — they are what gets neutralised
-    .replace(/[\u0000-\u001f\u007f]/g, " ");
+  const fileName = cleanText(s.detached_signature, 80).replace(/`/g, "'");
   return (
     " POSSIBLY THE WRONG VERIFIER: this bundle carries `signature.detached_signature`, so it may be an" +
     " infraweaver ENGINE bundle (the GitHub Action / CLI), whose Ed25519 signature is DETACHED —" +
@@ -132,6 +132,34 @@ function detachedSignatureNote(bundle: Record<string, unknown>): string {
     " verify it with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` instead; the field" +
     " itself is unverified and proves nothing about who produced the bundle."
   );
+}
+
+/**
+ * The verifier's strings that were read out of the bundle (its hash claim, key id,
+ * signing time, fingerprint claim, and the notes that quote them) are forger-controlled
+ * text on its way to an agent, so they are cleaned like any other Cloud text. The
+ * checks themselves ran on the raw values before this point.
+ */
+function cleanVerification(result: VerificationResult): VerificationResult {
+  return {
+    ...result,
+    contentHash:
+      result.contentHash === null ? null : cleanText(result.contentHash, MAX_IDENTIFIER_CHARS),
+    signature:
+      result.signature === null
+        ? null
+        : {
+            ...result.signature,
+            algorithm: cleanText(result.signature.algorithm, MAX_IDENTIFIER_CHARS),
+            keyId: cleanText(result.signature.keyId, MAX_IDENTIFIER_CHARS),
+            signedAt: cleanText(result.signature.signedAt, MAX_IDENTIFIER_CHARS),
+            claimedFingerprintSha256: cleanText(
+              result.signature.claimedFingerprintSha256,
+              MAX_IDENTIFIER_CHARS,
+            ),
+          },
+    issues: result.issues.slice(0, MAX_ISSUES).map((issue) => cleanText(issue, MAX_MESSAGE_CHARS)),
+  };
 }
 
 type PinSource = "builtin" | "env" | "caller";
@@ -217,7 +245,7 @@ export function registerVerifyEvidence(server: McpServer): void {
           ["caller", expectedFingerprint ? [expectedFingerprint] : []],
         ];
         const pinnedFingerprints = sources.flatMap(([, pins]) => pins);
-        const result = verifyEvidenceBundle(parsed, { pinnedFingerprints });
+        const result = cleanVerification(verifyEvidenceBundle(parsed, { pinnedFingerprints }));
 
         // Only a built-in or operator-configured pin is infraweaver provenance.
         // `expectedFingerprint` arrives in the same call as the bundle — whoever

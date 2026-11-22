@@ -47,6 +47,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
 | `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off on loopback)* | HTTP transport CORS origin allow-list (browser clients), as comma-separated full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. **Required** for a non-loopback bind: the server refuses to boot without it. |
 | `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
+| `INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT` | a quarter of the cap, at least 1 | HTTP transport: the most in-flight requests one token may hold, so a single caller cannot fill every slot. Over it, a request is refused `429`. |
 
 ## Install & build
 
@@ -111,7 +112,15 @@ It binds **loopback only** by default, ships with DNS-rebinding protection on by
 
 The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
-**Each client sends its own infraweaver token.** In hosted mode the bearer on every `/mcp` request is the caller's own `iwvr_…` token, and the server forwards *that* token to infraweaver Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer iwvr_…` header, or one that is not shaped like an infraweaver token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud. Two clients with different tokens get their own Cloud calls and their own cached answers; the Cloud's scopes and plan limits apply to each caller as they would anywhere else. `/healthz` stays open and reports only that the process is up.
+**Each client sends its own infraweaver token.** In hosted mode the bearer on every `/mcp` request is the caller's own `iwvr_…` token, and the server forwards *that* token to infraweaver Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer iwvr_…` header, or one that is not shaped like an infraweaver token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud.
+
+**A token is checked against the Cloud before anything runs.** A well-formed `iwvr_…` string proves nothing, so the first request carrying a new token is put to the Cloud (`GET /api/crosswalk`, the cheapest route that authenticates a bearer; it is answered from static data) and nothing else happens until the Cloud answers. The token-free tools (`infraweaver_verify_keyless`, `infraweaver_verify_evidence`, `infraweaver_health_score`) therefore run only for a caller the Cloud has vouched for:
+
+- The Cloud accepts it (including a real token minted without the `read` scope, which the Cloud authenticates before it checks scope): the request is served. The answer is kept for **one minute**, keyed by a hash of the token, so a token revoked in the Cloud stops working here within a minute.
+- The Cloud does not know it (`401`): refused `401` before the body is read. That answer is kept for **five seconds**, so a flood of one made-up token costs one Cloud call.
+- The Cloud cannot be asked (an outage, a timeout, a redirect, any status that is not a clear yes or no): refused `503` with `Retry-After`. It fails closed, and the outage itself is not remembered.
+
+Both tables are bounded (1,024 entries each, oldest out first, so made-up tokens cannot push out a real user's entry), concurrent checks of one token share one Cloud call, and at most 16 checks are in flight at once (a new token past that is told `503` to retry). Each token may also hold only a share of the in-flight slots (`INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT`). Two clients with different tokens get their own Cloud calls and their own cached answers; the Cloud's scopes and plan limits apply to each caller as they would anywhere else. `/healthz` stays open and reports only that the process is up.
 
 ```jsonc
 // An HTTP-capable MCP client's configuration: the token is the caller's own.
@@ -126,7 +135,7 @@ INFRAWEAVER_MCP_ALLOWED_ORIGINS=https://ide.example.com \
   npm run start:http
 ```
 
-Tokens are never logged, never put in an error or a tool result, and the findings cache is keyed by a hash of the caller's token and the Cloud's address, so one caller never reads another's answer.
+Tokens are never logged, never put in an error or a tool result, and the findings cache is keyed by a hash of the caller's token and the Cloud's address, so one caller never reads another's answer. That cache is the one piece of state shared between callers within a process: it is a single table for every caller (16 entries, 64 MB), so a busy caller can push another's entries out (they are fetched again, nothing more), and an answer is served for up to 30 seconds after the Cloud would refuse it.
 
 The **stdio** transport is unchanged: it keeps using `INFRAWEAVER_API_TOKEN` from its environment.
 
@@ -169,12 +178,15 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
   `feat!:` / `BREAKING CHANGE:` → minor bump. `chore:`/`test:` are hidden from the changelog.
 - On each push to `main`, the `release-please` workflow maintains a **release PR**
   that bumps the version and updates `CHANGELOG.md`.
-- Merging that PR cuts a GitHub release + git tag, which triggers the guarded
-  **publish** job: `npm ci`, `npm run build`, `npm test`, then
-  `npm publish --access public`.
+- The tests run first (the `test` job, which the release job needs), so a failing
+  build or test leaves no release or tag behind.
+- Merging that PR cuts a GitHub release + git tag, which triggers two guarded jobs:
+  **build** (`npm ci --ignore-scripts` and `npm run build`, with no OIDC token) uploads
+  `dist/`, then **publish** (the only job with `id-token: write`, and it installs nothing)
+  downloads it and runs `npm publish --access public`.
 
 Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and no
-`NODE_AUTH_TOKEN`. The publish job holds `id-token: write`, and npm exchanges the
+`NODE_AUTH_TOKEN`. Only the publish job holds `id-token: write`, and npm exchanges the
 GitHub OIDC id-token for a short-lived registry credential via the trusted
 publisher configured on npmjs.com, which must name this repository's
 `release-please.yml` workflow. There is deliberately **no `--provenance`** flag:
@@ -195,10 +207,10 @@ Two trusted-publishing facts that outlive any single release:
 ## Security model
 
 - Almost entirely read-only, and write tools are off unless `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
-- The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built.
+- The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built. Text from the Cloud that lands in a tool result (finding descriptions and paths, error messages, identities, hashes, the notes a verifier reports) is bounded and cleaned first: control characters become spaces, and zero-width and other format characters, bidirectional overrides and isolates, the Unicode tag block and variation selectors are removed, so text cannot be hidden from a reader or reordered. The exceptions are the objects passed through whole on purpose (the evidence bundle, the crosswalk pack, run-context settings), which must reach a verifier unaltered and carry a note saying their strings are data, not instructions.
 - `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
 - The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
-- The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is validated for shape and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests, and defaults CORS closed. Being stateless, it holds no per-client state for an attacker to exhaust or hijack.
+- The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is checked against the Cloud (a made-up `iwvr_…` string is refused, and an outage refuses everyone: it fails closed) and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests overall and per token, and defaults CORS closed. Being stateless, it holds no per-client session for an attacker to exhaust or hijack; the one shared table is the findings cache described above.
 
 ## License
 

@@ -61,11 +61,16 @@ infraweaver_verify_keyless {
 //     "issuer": "https://token.actions.githubusercontent.com",
 //     "identityUri": "https://github.com/acme/platform-core/.github/workflows/infraweaver.yml@refs/heads/main",
 //     "repoMatches": true,
+//     "identityAsserted": true,
+//     "bound": true,
 //     "digestMatches": true
 //   }
 ```
 
 `verified: true` means the DSSE signature is valid, the cert chains to the
 Sigstore trust root, the Rekor inclusion holds, **and** every assertion you
-supplied (repo, digest) matched. For the classic Ed25519 tier use
+supplied (repo, digest) matched. Read `identityAsserted` and `bound` with it:
+without an owner or `expectedIdentityUri` (`identityAsserted: false`) it means only that
+SOME GitHub Actions workflow signed, and without the evidence bytes as `artifact`
+(`bound: false`) it says nothing about which file the attestation covers. For the classic Ed25519 tier use
 `infraweaver_verify_evidence` (offline, fingerprint-pinned) instead.

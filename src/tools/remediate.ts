@@ -155,7 +155,8 @@ export function registerRemediate(
           typeof data.count === "number"
             ? data.count
             : (data.concernIds?.length ?? 0),
-        severityThreshold: data.severityThreshold ?? null,
+        severityThreshold:
+          data.severityThreshold == null ? null : cleanText(String(data.severityThreshold), MAX_IDENTIFIER_CHARS),
       };
       const summary =
         `Dispatched a remediation run for ${owner}/${repo}: ${structured.count} finding` +

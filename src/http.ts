@@ -10,6 +10,10 @@
  *     token of its own (INFRAWEAVER_API_TOKEN is ignored here, and so is the retired
  *     INFRAWEAVER_MCP_AUTH_TOKEN), so there is no shared identity to fall back on and
  *     a request without one is refused 401.
+ *   - A new token is checked against the Cloud before any body is read or any tool
+ *     runs (the answer is cached briefly): one the Cloud does not accept is refused
+ *     401, and while the Cloud cannot be asked the request is refused 503. Nothing,
+ *     the token-free tools included, runs for a caller the Cloud has not vouched for.
  *   - Binds 127.0.0.1 by default. Exposing it (INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0)
  *     REQUIRES an origin allow-list (INFRAWEAVER_MCP_ALLOWED_ORIGINS), so an exposed
  *     server names who may call it; the server refuses to boot without one.
@@ -18,7 +22,8 @@
  *     Off loopback, INFRAWEAVER_MCP_ALLOWED_HOSTS names the hosts clients dial.
  *   - CORS is OFF on loopback unless an origin allow-list is set — a local IDE
  *     doesn't need cross-origin browser access. Off loopback the list is required.
- *   - In-flight requests are capped so a flood can't exhaust memory.
+ *   - In-flight requests are capped so a flood can't exhaust memory, and one token
+ *     may hold only a share of the slots.
  */
 
 import { bootOrExit } from "./boot.js";
@@ -67,6 +72,12 @@ const MAX_INFLIGHT = parsePositiveInt(
   64,
   "INFRAWEAVER_MCP_MAX_INFLIGHT",
 );
+// One token's share of those slots (default a quarter, at least one).
+const MAX_INFLIGHT_PER_CLIENT = parsePositiveInt(
+  process.env.INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT,
+  Math.max(1, Math.ceil(MAX_INFLIGHT / 4)),
+  "INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT",
+);
 
 const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
   createHttpApp({
@@ -75,6 +86,7 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
     allowedHosts,
     allowedOrigins,
     maxInflight: MAX_INFLIGHT,
+    maxInflightPerClient: MAX_INFLIGHT_PER_CLIENT,
   }),
 );
 
@@ -93,6 +105,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
           : "none (no Host validation; set INFRAWEAVER_MCP_ALLOWED_HOSTS)",
     cors: allowedOrigins.length > 0 ? allowedOrigins : "disabled",
     maxInflight: MAX_INFLIGHT,
+    maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),
   });
 });
 

@@ -63,15 +63,49 @@ jobs:
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
-  publish:
-    name: publish to npm
+  # The package is built in a job that holds no OIDC token: installing and compiling
+  # run third-party code (dependency install scripts, the compiler), and a job with
+  # `id-token: write` lets every step in it ask for a publish credential. The tests
+  # already ran in the `test` job this one follows.
+  build:
+    name: build package
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write # OIDC trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # Pure TypeScript: nothing here needs a dependency's install script.
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish to npm
+    needs: [release-please, build]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # OIDC trusted publishing: only this job, which runs no install
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,16 +115,18 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
 
-      - run: npm ci
-
-      - run: npm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
 
       # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC id-token for a
       # short-lived registry credential via the configured trusted publisher.
       # No --provenance: npm cannot generate provenance from a PRIVATE repo, and
       # asking for it fails the publish. Trusted publishing attaches provenance
       # on its own once the repo is public, with no flag needed.
+      # --ignore-scripts: `prepublishOnly` would clean and rebuild, and there is
+      # no install here to build with; the package is the `dist` the build job made.
       - name: Publish
-        run: npm publish --access public
+        run: npm publish --access public --ignore-scripts

@@ -58,6 +58,16 @@ const outputShape = {
     .nullable()
     .describe("The exact workflow that signed (the cert SAN)."),
   repoMatches: z.boolean().nullable(),
+  identityAsserted: z
+    .boolean()
+    .describe(
+      "Whether you asserted WHO signed (owner, owner/repo or expectedIdentityUri). When false, verified=true means only that SOME GitHub Actions workflow signed: any repository's would have passed.",
+    ),
+  bound: z
+    .boolean()
+    .describe(
+      "Whether the attestation was bound to the evidence file you supplied as artifact. When false, verified=true says nothing about which file the attestation covers.",
+    ),
   digestMatches: z.boolean().nullable(),
   attestedDigest: z.string().nullable(),
   artifactDigest: z.string().nullable(),
@@ -153,10 +163,7 @@ export function registerVerifyKeyless(
           throw error;
         }
 
-        const verdict = keylessVerdict(
-          result,
-          Boolean(owner || expectedIdentityUri),
-        );
+        const verdict = keylessVerdict(result, result.identityAsserted);
         const detail =
           result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
         return ok(`${verdict}${detail}`, { ...result });

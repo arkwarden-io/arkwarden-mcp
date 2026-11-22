@@ -99,8 +99,8 @@ export function registerEvidenceExport(
         owner,
         repo,
         framework: cleanText(bundle.framework?.id ?? framework ?? "cyber-essentials", MAX_IDENTIFIER_CHARS),
-        generatedAt: bundle.generated_at ?? null,
-        contentHash: bundle.content_hash ?? null,
+        generatedAt: bundle.generated_at == null ? null : cleanText(String(bundle.generated_at), MAX_IDENTIFIER_CHARS),
+        contentHash: bundle.content_hash == null ? null : cleanText(String(bundle.content_hash), MAX_IDENTIFIER_CHARS),
         signed: Boolean(bundle.signature),
         controlCount: Array.isArray(bundle.controls)
           ? bundle.controls.length

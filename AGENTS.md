@@ -88,7 +88,10 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 
 - **Hosted mode has no token of its own.** The bearer on every `/mcp` request is the caller's
   OWN `iwvr_…` token (`bearerToken`: Bearer scheme + token shape, else 401 before the body is
-  read). The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
+  read), and a well-shaped token is then checked against the Cloud (`tokenCheck.ts`:
+  `GET /api/crosswalk`, a yes cached a minute and a no five seconds by token hash, both tables
+  bounded; an unanswered check is a 503, never a pass) before the body is read or any tool,
+  the token-free ones included, can run. The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
   factory as `ctx.authInfo`, and each request's server is built with `{ ...config, apiToken }`
   from it. `Config.apiToken` is IGNORED on this transport and there is **no shared-token
   fallback** — do not add one, and do not read a token from anywhere but the request. Stdio
@@ -104,8 +107,11 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
   allow-any-origin escape hatch. Do not soften that to a warning. Loopback needs neither.
 - `INFRAWEAVER_MCP_ALLOWED_HOSTS` is a DNS-rebinding Host allow-list, defaulting to loopback.
 - `/healthz` stays open; `/mcp` does not.
-- The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` is the only thing bounding
-  concurrency.
+- The transport is stateless, so `INFRAWEAVER_MCP_MAX_INFLIGHT` bounds concurrency overall and
+  `INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT` bounds it per token hash.
+- Cloud text that reaches a tool result goes through `cleanText` (`src/sanitize.ts`), which
+  also removes invisible and direction-changing characters. Objects passed through whole
+  (the evidence bundle above all) are NOT cleaned: they must stay byte for byte for the verifier.
 
 ## Wire shapes are hand-written here, and nothing catches drift
 

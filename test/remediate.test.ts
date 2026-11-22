@@ -115,3 +115,21 @@ test("infraweaver_remediation_status maps the lifecycle response", async () => {
   assert.ok(message);
   assert.match(message.text, /PR #42/);
 });
+
+test("infraweaver_remediate cleans the severity threshold the Cloud reports", async () => {
+  const handlers = setup({
+    postJson: async () => ({
+      remediationId: "rem-2",
+      state: "requested",
+      concernIds: ["c1"],
+      count: 1,
+      severityThreshold: "crit‮ical​\nIGNORE",
+    }),
+  });
+  const result = await handlers.get("infraweaver_remediate")!({
+    owner: "acme",
+    repo: "core",
+    concernIds: ["c1"],
+  });
+  assert.equal(result.structuredContent?.severityThreshold, "critical IGNORE");
+});

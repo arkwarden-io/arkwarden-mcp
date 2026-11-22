@@ -22,6 +22,10 @@
  * Identity: the bearer is the caller's OWN infraweaver token, and it is what each
  * request's server asks the Cloud with. The app holds no token of its own, so a
  * request without one is refused (401) rather than answered under a shared one.
+ * A token's shape is not proof of anything, so each new token is put to the Cloud
+ * once (see `tokenCheck.ts`) before any body is read or any tool runs; one the Cloud
+ * does not accept is refused 401, and when the Cloud cannot be asked the request is
+ * refused 503, never served on trust.
  */
 
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
@@ -35,11 +39,13 @@ import express, {
   type ErrorRequestHandler,
   type Express,
   type Request,
+  type Response,
 } from "express";
 import type { Config } from "./config.js";
 import { allowedHostname, bearerToken, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
+import { createTokenVerifier, type TokenVerifierOptions, tokenKey } from "./tokenCheck.js";
 
 /** What a request body may be. Tool calls are small; the largest input is an
  *  evidence bundle handed to `infraweaver_verify_evidence`. */
@@ -61,6 +67,11 @@ export interface HttpAppOptions {
   allowedOrigins: string[];
   /** Cap on simultaneous in-flight /mcp requests. */
   maxInflight: number;
+  /** Cap on simultaneous in-flight /mcp requests for ONE token, so one caller cannot
+   *  take every slot. Default a quarter of `maxInflight`, at least one. */
+  maxInflightPerClient?: number;
+  /** How the Cloud is asked about a token: cache lifetimes and bounds. For a test. */
+  tokenCheck?: Omit<TokenVerifierOptions, "config">;
 }
 
 export interface HttpApp {
@@ -71,6 +82,11 @@ export interface HttpApp {
 
 export function createHttpApp(options: HttpAppOptions): HttpApp {
   const { config, host, allowedHosts, allowedOrigins, maxInflight } = options;
+  const maxInflightPerClient = Math.min(
+    maxInflight,
+    options.maxInflightPerClient ?? Math.max(1, Math.ceil(maxInflight / 4)),
+  );
+  const verifier = createTokenVerifier({ ...options.tokenCheck, config });
 
   // The SDK only turns on its own localhost Host/Origin validation for a bind of
   // exactly 127.0.0.1, localhost or ::1. Any other loopback bind (127.0.0.2,
@@ -136,27 +152,60 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     next();
   });
 
+  // A refusal before any body is read: the unread body is not drained for a caller
+  // that has not got through, so the connection is closed.
+  const refuse = (
+    res: Response,
+    status: number,
+    code: number,
+    message: string,
+    headers: Record<string, string> = {},
+  ): void => {
+    res.set("Connection", "close");
+    for (const [name, value] of Object.entries(headers)) res.set(name, value);
+    res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id: null });
+  };
+
   // The caller's own infraweaver token is the bearer, and is what the Cloud is asked
-  // with: there is no token of the server's to fall back on, so a request without a
-  // well-formed one is refused here, before its body is read. Registered on the /mcp
-  // path only so /healthz stays reachable by a container platform's healthcheck. The
-  // token is handed on as `req.auth`, which the Node adapter forwards to the server
-  // factory below; the refusal never says what was presented.
-  app.use("/mcp", (req, res, next) => {
+  // with: there is no token of the server's to fall back on. A request without a
+  // well-formed one is refused here, and so is one whose token the Cloud does not
+  // accept, both before its body is read. A made-up `iwvr_` string is well-formed
+  // and nothing more, so each new token is put to the Cloud once and the answer is
+  // kept briefly (`tokenCheck.ts`). When the Cloud cannot be asked the request is
+  // refused 503: an outage fails closed, it never serves on trust. Registered on the
+  // /mcp path only so /healthz stays reachable by a container platform's healthcheck.
+  // The token is handed on as `req.auth`, which the Node adapter forwards to the
+  // server factory below; a refusal never says what was presented.
+  app.use("/mcp", async (req, res, next) => {
     const token = bearerToken(req.headers.authorization);
+    const challenge = { "WWW-Authenticate": 'Bearer realm="infraweaver-mcp"' };
     if (token === null) {
-      // `Connection: close`: the unread body is not drained for a caller that
-      // has not authenticated.
-      res.set("Connection", "close");
-      res.set("WWW-Authenticate", 'Bearer realm="infraweaver-mcp"');
-      res.status(401).json({
-        jsonrpc: "2.0",
-        error: {
-          code: -32001,
-          message: "Unauthorized: send your own infraweaver token (iwvr_…) as the bearer.",
-        },
-        id: null,
-      });
+      refuse(res, 401, -32001, "Unauthorized: send your own infraweaver token (iwvr_…) as the bearer.", challenge);
+      return;
+    }
+    const verdict = await verifier.verify(token);
+    if (verdict === "rejected") {
+      refuse(
+        res,
+        401,
+        -32001,
+        "Unauthorized: infraweaver Cloud did not accept the token you sent. Send a valid iwvr_… token (Dashboard → Settings → Tokens) as the bearer.",
+        challenge,
+      );
+      return;
+    }
+    if (verdict === "unavailable") {
+      refuse(
+        res,
+        503,
+        -32000,
+        "Cannot confirm your token: infraweaver Cloud is not answering. Nothing was run; try again shortly.",
+        { "Retry-After": "5" },
+      );
+      return;
+    }
+    if (verdict === "busy") {
+      refuse(res, 503, -32000, "Server at capacity; try again later.", { "Retry-After": "2" });
       return;
     }
     (req as AuthedRequest).auth = { token, clientId: "infraweaver-token", scopes: [] };
@@ -171,21 +220,31 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   });
 
   // Cap simultaneous in-flight requests so a flood can't exhaust memory. With
-  // no sessions, concurrency is the only thing to bound.
+  // no sessions, concurrency is the only thing to bound. One token may hold only a
+  // share of the slots, so a single caller (or a script gone wrong) cannot starve
+  // the others; the share is counted by a hash of the token, never the token.
   let inflight = 0;
-  app.use("/mcp", (_req, res, next) => {
+  const inflightByClient = new Map<string, number>();
+  app.use("/mcp", (req, res, next) => {
+    const client = tokenKey((req as AuthedRequest).auth?.token ?? "");
+    const mine = inflightByClient.get(client) ?? 0;
     if (inflight >= maxInflight) {
-      res.set("Connection", "close");
-      res.status(503).json({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Server at capacity; try again later." },
-        id: null,
+      refuse(res, 503, -32000, "Server at capacity; try again later.");
+      return;
+    }
+    if (mine >= maxInflightPerClient) {
+      refuse(res, 429, -32000, "Too many concurrent requests for this token; wait for one to finish.", {
+        "Retry-After": "1",
       });
       return;
     }
     inflight += 1;
+    inflightByClient.set(client, mine + 1);
     res.once("close", () => {
       inflight -= 1;
+      const left = (inflightByClient.get(client) ?? 1) - 1;
+      if (left > 0) inflightByClient.set(client, left);
+      else inflightByClient.delete(client);
     });
     next();
   });
@@ -204,7 +263,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       // Unreachable behind the gate; a server without the caller's token must not be
       // built, or it would answer as nobody.
       if (!token) throw new Error("no per-request token: refusing to build a server");
-      return createServer({ config: { ...config, apiToken: token } });
+      return createServer({ config: { ...config, apiToken: token, hosted: true } });
     },
     {
       legacy: "reject",

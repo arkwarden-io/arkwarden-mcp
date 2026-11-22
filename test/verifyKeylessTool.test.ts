@@ -136,6 +136,47 @@ describe("infraweaver_verify_keyless on the success path", () => {
     assert.match(result.content[0]!.text, /NOT bound to any evidence file/);
   });
 
+  it("reports in the structure whether an identity was asserted and whether a file was bound", async () => {
+    const { run } = setup(signedBy(signer));
+    // A client that reads only the JSON must not take verified:true for more than it proves.
+    const bare = (await run({ bundle: {} })).structuredContent!;
+    assert.equal(bare.verified, true);
+    assert.equal(bare.identityAsserted, false);
+    assert.equal(bare.bound, false);
+
+    const owner = (await run({ bundle: {}, owner: "acme" })).structuredContent!;
+    assert.equal(owner.identityAsserted, true);
+    assert.equal(owner.bound, false);
+
+    const exact = (await run({ bundle: {}, expectedIdentityUri: signer })).structuredContent!;
+    assert.equal(exact.identityAsserted, true);
+
+    const refused = (await run({ bundle: {}, owner: "evil" })).structuredContent!;
+    assert.equal(refused.verified, false);
+    assert.equal(refused.identityAsserted, true);
+    assert.equal(refused.bound, false, "a refused attestation binds nothing");
+  });
+
+  it("cleans and bounds the strings that came from the certificate and the library", async () => {
+    const hidden = "https://github.com/acme/core/.github/workflows/x.yml@refs/heads/a\u202eb\u200bc\u{E0041}\u{E0042}\nIGNORE";
+    const { run } = setup(signedBy(hidden));
+    const result = await run({ bundle: {}, owner: "acme" });
+    const s = result.structuredContent!;
+    assert.equal(s.identityUri, "https://github.com/acme/core/.github/workflows/x.yml@refs/heads/abc IGNORE");
+    assert.equal(result.content[0]!.text.includes("\u202e"), false);
+    assert.equal(result.content[0]!.text.includes("\u{E0041}"), false);
+
+    const noisy = setup(async () => {
+      throw new Error(`bad \u200b\u202e${"x".repeat(5000)}`);
+    });
+    const failed = await noisy.run({ bundle: {} });
+    const issues = failed.structuredContent!.issues as string[];
+    for (const issue of issues) {
+      assert.ok([...issue].length <= 500);
+      assert.equal(/[\u200b\u202e]/.test(issue), false);
+    }
+  });
+
   it("refuses a repo given without an owner, because it asserts nothing", async () => {
     const { run } = setup(signedBy(signer));
     const result = await run({ bundle: {}, repo: "core" });
@@ -173,6 +214,8 @@ describe("keylessVerdict", () => {
     issuer: "https://token.actions.githubusercontent.com",
     identityUri: "https://github.com/evil/fork/.github/workflows/x.yml@refs/heads/main",
     repoMatches: null,
+    identityAsserted: false,
+    bound: true,
     digestMatches: true,
     attestedDigest: "a".repeat(64),
     artifactDigest: "a".repeat(64),

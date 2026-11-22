@@ -19,6 +19,7 @@
 
 import { createHash, X509Certificate } from "node:crypto";
 import type { SerializedBundle as Bundle } from "@sigstore/bundle";
+import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
 
 /** Every GitHub Actions OIDC token is issued by this fixed issuer — safe to pin. */
 const GITHUB_ACTIONS_OIDC_ISSUER =
@@ -49,21 +50,26 @@ const TUF_TIMEOUT_MS = 5000;
  * from TUF, then Verifier over the deserialized bundle) without that package's
  * signing stack, which verifying never uses.
  */
-async function verifyWithSigstore(
+/** The three verify-only Sigstore packages, loaded together. */
+type SigstoreLibs = [
+  typeof import("@sigstore/bundle"),
+  typeof import("@sigstore/tuf"),
+  typeof import("@sigstore/verify"),
+];
+
+const loadSigstoreLibs = (): Promise<SigstoreLibs> =>
+  Promise.all([import("@sigstore/bundle"), import("@sigstore/tuf"), import("@sigstore/verify")]);
+
+export async function verifyWithSigstore(
   bundle: Bundle,
   policy: SigstorePolicy,
+  // The packages themselves by default; a test hands in its own so the TUF fetch
+  // (network) is not needed to run the real verifier over a bundle.
+  load: () => Promise<SigstoreLibs> = loadSigstoreLibs,
 ): Promise<SigstoreSigner> {
-  let libs: [
-    typeof import("@sigstore/bundle"),
-    typeof import("@sigstore/tuf"),
-    typeof import("@sigstore/verify"),
-  ];
+  let libs: SigstoreLibs;
   try {
-    libs = await Promise.all([
-      import("@sigstore/bundle"),
-      import("@sigstore/tuf"),
-      import("@sigstore/verify"),
-    ]);
+    libs = await load();
   } catch (error) {
     throw new KeylessUnavailableError(
       `Keyless (Sigstore) verification is unavailable on Node ${process.version}: the Sigstore verification libraries failed to load (${
@@ -94,6 +100,14 @@ export interface KeylessVerifyResult {
    *  under `https://github.com/{owner}/` when only an owner was supplied. Null
    *  when no owner was supplied to check against. */
   repoMatches: boolean | null;
+  /** True when the caller asserted WHO signed (an owner, owner/repo or an exact
+   *  identity URI). When false, `verified` says only that SOME GitHub Actions
+   *  workflow signed: any repository's would have passed. */
+  identityAsserted: boolean;
+  /** True when the attestation was bound to the evidence file the caller holds
+   *  (its subject digest matched the supplied artifact). When false, `verified`
+   *  says nothing about which file the attestation covers. */
+  bound: boolean;
   /** True when the in-toto subject digest equals the sha256 of the supplied
    *  artifact bytes. Null when no artifact was supplied. */
   digestMatches: boolean | null;
@@ -201,6 +215,28 @@ export function inTotoStatementOf(bundle: Bundle): {
   }
 }
 
+/** The most notes passed on, and the longest of them. */
+const MAX_ISSUES = 20;
+
+/**
+ * The result with every string that came from the bundle, the certificate or the
+ * verification library cleaned and bounded: the signer's identity is whatever the
+ * workflow's ref name was, and a library error can quote the bundle. The checks
+ * ran on the raw values before this point.
+ */
+function cleaned(result: KeylessVerifyResult): KeylessVerifyResult {
+  const clean = (value: string | null, max: number): string | null =>
+    value === null ? null : cleanText(value, max);
+  return {
+    ...result,
+    issuer: clean(result.issuer, MAX_IDENTIFIER_CHARS),
+    identityUri: clean(result.identityUri, MAX_MESSAGE_CHARS),
+    attestedDigest: clean(result.attestedDigest, MAX_IDENTIFIER_CHARS),
+    predicateType: clean(result.predicateType, MAX_IDENTIFIER_CHARS),
+    issues: result.issues.slice(0, MAX_ISSUES).map((issue) => cleanText(issue, MAX_MESSAGE_CHARS)),
+  };
+}
+
 export interface KeylessVerifyOptions {
   /** The evidence artifact bytes, to bind the attestation to the file you hold. */
   artifactBytes?: string | Buffer;
@@ -259,11 +295,14 @@ export async function verifyKeylessBundle(
     }
   }
 
-  const refuse = (): KeylessVerifyResult => ({
+  const identityAsserted = Boolean(options.owner || options.expectedIdentityUri);
+  const refuse = (): KeylessVerifyResult => cleaned({
     verified: false,
     issuer: null,
     identityUri: null,
     repoMatches: options.owner ? false : null,
+    identityAsserted,
+    bound: false,
     digestMatches,
     attestedDigest,
     artifactDigest,
@@ -365,15 +404,17 @@ export async function verifyKeylessBundle(
     digestMatches !== false &&
     repoMatches !== false;
 
-  return {
+  return cleaned({
     verified,
     issuer: signatureValid ? GITHUB_ACTIONS_OIDC_ISSUER : null,
     identityUri,
     repoMatches,
+    identityAsserted,
+    bound: verified && digestMatches === true,
     digestMatches,
     attestedDigest,
     artifactDigest,
     predicateType,
     issues,
-  };
+  });
 }

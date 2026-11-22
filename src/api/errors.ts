@@ -25,7 +25,7 @@ export class infraweaverApiError extends Error {
 export function describeApiFailure(
   status: number,
   body: unknown,
-  context: { owner?: string; repo?: string; path?: string },
+  context: { owner?: string; repo?: string; path?: string; hosted?: boolean },
 ): infraweaverApiError {
   const parsed = parseErrorBody(body);
   const target =
@@ -43,7 +43,9 @@ export function describeApiFailure(
     case 401:
       return new infraweaverApiError(
         401,
-        "Unauthorized. Set INFRAWEAVER_API_TOKEN to a valid iwvr_… org token (Dashboard → Settings → Tokens).",
+        context.hosted
+          ? "Unauthorized. infraweaver Cloud did not accept the token this client sent as its bearer. Send a valid iwvr_… token (Dashboard → Settings → Tokens) in the Authorization header."
+          : "Unauthorized. Set INFRAWEAVER_API_TOKEN to a valid iwvr_… org token (Dashboard → Settings → Tokens).",
         parsed.code,
       );
     case 402:

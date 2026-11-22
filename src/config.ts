@@ -25,6 +25,10 @@ export interface Config {
   timeoutMs: number;
   /** Expose the tools that change state in the Cloud. Off unless explicitly enabled. */
   enableWriteTools: boolean;
+  /** Set by the HTTP transport, where each client sends its own token: messages that
+   *  would tell an operator to set a server variable then tell the client to send its
+   *  own token instead. */
+  hosted?: boolean;
 }
 
 /**

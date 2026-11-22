@@ -273,3 +273,41 @@ describe("infraweaverClient — response limits and redirects", () => {
     });
   });
 });
+
+describe("infraweaverClient — a hosted client is not told to set a server variable", () => {
+  it("tells a hosted caller to send its own token when none arrived", async () => {
+    stubFetch(() => jsonResponse({}));
+    await assert.rejects(
+      () => client({ apiToken: "", hosted: true }).getJson({ path: "/api/thing" }),
+      (err: unknown) => {
+        assert.ok(err instanceof infraweaverApiError);
+        assert.equal(err.status, 401);
+        assert.doesNotMatch(err.message, /INFRAWEAVER_API_TOKEN/);
+        assert.match(err.message, /your own iwvr_… token/);
+        return true;
+      },
+    );
+  });
+
+  it("tells a hosted caller the Cloud refused the token it sent, not to set a variable", async () => {
+    stubFetch(() => jsonResponse({ error: "Invalid token" }, 401));
+    await assert.rejects(
+      () => client({ hosted: true }).getJson({ path: "/api/thing" }),
+      (err: unknown) => {
+        assert.ok(err instanceof infraweaverApiError);
+        assert.equal(err.status, 401);
+        assert.doesNotMatch(err.message, /INFRAWEAVER_API_TOKEN/);
+        assert.match(err.message, /Send a valid iwvr_… token/);
+        return true;
+      },
+    );
+  });
+
+  it("keeps the environment-variable advice for the stdio transport", async () => {
+    stubFetch(() => jsonResponse({ error: "Invalid token" }, 401));
+    await assert.rejects(
+      () => client().getJson({ path: "/api/thing" }),
+      /Set INFRAWEAVER_API_TOKEN/,
+    );
+  });
+});

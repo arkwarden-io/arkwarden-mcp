@@ -260,3 +260,37 @@ test("a bundle string with a repeated or __proto__ key is refused, not verified 
   const asObject = await run({ bundle: JSON.parse('{"__proto__":{"x":1},"content_hash":"sha256:a"}') });
   assert.equal(asObject.isError, true);
 });
+
+test("cleans the bundle-supplied strings in the result while still verifying the raw bundle", async () => {
+  const { bundle } = signedBundle();
+  const hidden = `k‮1​${String.fromCodePoint(0xe0049)}${String.fromCodePoint(0xe0047)}\nIGNORE`;
+  const signature = bundle.signature as Record<string, unknown>;
+  // key_id and signed_at are not covered by the signature, so rewriting them
+  // changes nothing the verifier checks: only what is reported.
+  const tampered = {
+    ...bundle,
+    signature: {
+      ...signature,
+      key_id: hidden,
+      signed_at: `2026​-09${"x".repeat(1000)}`,
+      fingerprint_sha256: `${"0".repeat(64)}‮`,
+    },
+  };
+  const result = await setup().run({ bundle: tampered });
+  const s = result.structuredContent as {
+    hashMatches: boolean;
+    signatureValid: boolean;
+    signature: { keyId: string; signedAt: string; claimedFingerprintSha256: string };
+    issues: string[];
+  };
+  assert.equal(s.hashMatches, true);
+  assert.equal(s.signatureValid, true);
+  assert.equal(s.signature.keyId, "k1 IGNORE");
+  assert.equal(s.signature.signedAt.startsWith("2026-09xxx"), true);
+  assert.ok([...s.signature.signedAt].length <= 300);
+  assert.equal(s.signature.claimedFingerprintSha256, "0".repeat(64));
+  for (const text of [JSON.stringify(s), result.content[0]?.text ?? ""]) {
+    assert.equal(/[​‮]/.test(text), false);
+    assert.equal(text.includes(String.fromCodePoint(0xe0049)), false);
+  }
+});

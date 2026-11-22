@@ -158,7 +158,9 @@ export class infraweaverClient {
     if (authenticated && !this.config.apiToken) {
       throw new infraweaverApiError(
         401,
-        "No INFRAWEAVER_API_TOKEN configured. Paste an iwvr_… org token from Dashboard → Settings → Tokens into the server's environment.",
+        this.config.hosted
+          ? "No token reached infraweaver Cloud. Send your own iwvr_… token (Dashboard → Settings → Tokens) as the bearer in the Authorization header."
+          : "No INFRAWEAVER_API_TOKEN configured. Paste an iwvr_… org token from Dashboard → Settings → Tokens into the server's environment.",
         "missing_token",
       );
     }
@@ -218,6 +220,7 @@ export class infraweaverClient {
         throw describeApiFailure(response.status, body, {
           ...(options.owner ? { owner: options.owner } : {}),
           ...(options.repo ? { repo: options.repo } : {}),
+          ...(this.config.hosted ? { hosted: true } : {}),
           path: options.path,
         });
       }
