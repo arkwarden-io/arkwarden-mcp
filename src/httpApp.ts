@@ -25,7 +25,8 @@
  * A token's shape is not proof of anything, so each new token is put to the Cloud
  * once (see `tokenCheck.ts`) before any body is read or any tool runs; one the Cloud
  * does not accept is refused 401, and when the Cloud cannot be asked the request is
- * refused 503, never served on trust.
+ * refused 503, never served on trust. One address may start only so many new checks, so a
+ * flood of made-up tokens from it is refused 429 and leaves the Cloud-check slots to others.
  */
 
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
@@ -42,7 +43,7 @@ import express, {
   type Response,
 } from "express";
 import type { Config } from "./config.js";
-import { allowedHostname, bearerToken, isLoopbackBind } from "./httpSecurity.js";
+import { allowedHostname, bearerToken, clientAddress, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 import { createTokenVerifier, type TokenVerifierOptions, tokenKey } from "./tokenCheck.js";
@@ -70,6 +71,10 @@ export interface HttpAppOptions {
   /** Cap on simultaneous in-flight /mcp requests for ONE token, so one caller cannot
    *  take every slot. Default a quarter of `maxInflight`, at least one. */
   maxInflightPerClient?: number;
+  /** Reverse proxies in front of this server (default 0: no forwarded header is read).
+   *  With N > 0 a request's address for the per-address token-check limit is the Nth entry
+   *  from the right of `X-Forwarded-For`; see `clientAddress`. */
+  trustedProxyHops?: number;
   /** How the Cloud is asked about a token: cache lifetimes and bounds. For a test. */
   tokenCheck?: Omit<TokenVerifierOptions, "config">;
 }
@@ -86,6 +91,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     maxInflight,
     options.maxInflightPerClient ?? Math.max(1, Math.ceil(maxInflight / 4)),
   );
+  const trustedProxyHops = options.trustedProxyHops ?? 0;
   const verifier = createTokenVerifier({ ...options.tokenCheck, config });
 
   // The SDK only turns on its own localhost Host/Origin validation for a bind of
@@ -171,7 +177,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // well-formed one is refused here, and so is one whose token the Cloud does not
   // accept, both before its body is read. A made-up `iwvr_` string is well-formed
   // and nothing more, so each new token is put to the Cloud once and the answer is
-  // kept briefly (`tokenCheck.ts`). When the Cloud cannot be asked the request is
+  // kept briefly (`tokenCheck.ts`), with each address limited in how many new tokens it may try. When the Cloud cannot be asked the request is
   // refused 503: an outage fails closed, it never serves on trust. Registered on the
   // /mcp path only so /healthz stays reachable by a container platform's healthcheck.
   // The token is handed on as `req.auth`, which the Node adapter forwards to the
@@ -183,7 +189,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       refuse(res, 401, -32001, "Unauthorized: send your own infraweaver token (iwvr_…) as the bearer.", challenge);
       return;
     }
-    const verdict = await verifier.verify(token);
+    // Counted by the socket's address, or, behind that many trusted proxies, by the
+    // address the nearest one saw (see `clientAddress`): never by a header's leftmost entry.
+    const address = clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustedProxyHops);
+    const verdict = await verifier.verify(token, address);
     if (verdict === "rejected") {
       refuse(
         res,
@@ -201,6 +210,16 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         -32000,
         "Cannot confirm your token: infraweaver Cloud is not answering. Nothing was run; try again shortly.",
         { "Retry-After": "5" },
+      );
+      return;
+    }
+    if (verdict === "limited") {
+      refuse(
+        res,
+        429,
+        -32000,
+        "Too many new tokens have been tried from this address; wait before trying another.",
+        { "Retry-After": String(verifier.retryAfterSeconds(address)) },
       );
       return;
     }

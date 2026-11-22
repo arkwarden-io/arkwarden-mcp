@@ -89,9 +89,17 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 - **Hosted mode has no token of its own.** The bearer on every `/mcp` request is the caller's
   OWN `iwvr_…` token (`bearerToken`: Bearer scheme + token shape, else 401 before the body is
   read), and a well-shaped token is then checked against the Cloud (`tokenCheck.ts`:
-  `GET /api/crosswalk`, a yes cached a minute and a no five seconds by token hash, both tables
-  bounded; an unanswered check is a 503, never a pass) before the body is read or any tool,
-  the token-free ones included, can run. The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
+  `GET /api/v1/whoami`, a yes cached a minute and a no five seconds by token hash, both tables
+  bounded; only a 200 with a whoami body is a yes and only a 401 a no, anything else, a 403
+  included, is an unanswered check: a 503, never a pass; `test/whoami-contract.test.ts` pins the
+  route and its answer against the sibling `infraweaver-ui`) before the body is read or any tool,
+  the token-free ones included, can run. An uncached check is also charged to the connection's
+  address (`req.socket.remoteAddress`; with `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` = N > 0, the Nth
+  entry from the RIGHT of `X-Forwarded-For`, never the leftmost, falling back to the socket when
+  the header is short or the entry is not an IP; default 0 reads no header, so behind a proxy the
+  limit is then shared; validated at start-up, 0 to 10, in `parseTrustedProxyHops`): a quarter of the check slots in flight and 30 new checks a minute per address (IPv6 by
+  /64), past which the request is a 429 and the Cloud is not asked, so a flood of made-up tokens
+  from one address leaves the slots to others; held answers are free and uncounted. The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
   factory as `ctx.authInfo`, and each request's server is built with `{ ...config, apiToken }`
   from it. `Config.apiToken` is IGNORED on this transport and there is **no shared-token
   fallback** — do not add one, and do not read a token from anywhere but the request. Stdio

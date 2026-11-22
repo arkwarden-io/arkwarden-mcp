@@ -4,7 +4,9 @@ import {
   allowedHostname,
   assertBindIsSafe,
   bearerToken,
+  clientAddress,
   isLoopbackBind,
+  parseTrustedProxyHops,
 } from "../src/httpSecurity.ts";
 
 test("isLoopbackBind recognises loopback addresses", () => {
@@ -81,4 +83,30 @@ test("allowedHostname reduces an allow-list entry to the hostname the SDK compar
   assert.equal(allowedHostname("[::1]:3010"), "[::1]");
   assert.equal(allowedHostname("[::1]"), "[::1]");
   assert.equal(allowedHostname("::1"), "[::1]");
+});
+
+test("parseTrustedProxyHops defaults to none and takes a small whole number", () => {
+  assert.equal(parseTrustedProxyHops(undefined), 0);
+  assert.equal(parseTrustedProxyHops(""), 0);
+  assert.equal(parseTrustedProxyHops(" 1 "), 1);
+  assert.equal(parseTrustedProxyHops("10"), 10);
+  for (const bad of ["-1", "1.5", "1e1", "two", "11", "99999", "0x1"]) {
+    assert.throws(() => parseTrustedProxyHops(bad), /INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS/, bad);
+  }
+});
+
+test("clientAddress takes the Nth entry from the right and never the leftmost", () => {
+  assert.equal(clientAddress("10.0.0.1", "9.9.9.9, 203.0.113.7", 1), "203.0.113.7");
+  assert.equal(clientAddress("10.0.0.1", "9.9.9.9, 198.51.100.2, 203.0.113.7", 2), "198.51.100.2");
+  assert.equal(clientAddress("10.0.0.1", ["9.9.9.9", "203.0.113.7"], 1), "203.0.113.7");
+  assert.equal(clientAddress("10.0.0.1", "9.9.9.9, 2001:db8::1", 1), "2001:db8::1");
+});
+
+test("clientAddress falls back to the socket when it cannot trust the header", () => {
+  assert.equal(clientAddress("10.0.0.1", "203.0.113.7", 0), "10.0.0.1");
+  assert.equal(clientAddress("10.0.0.1", undefined, 1), "10.0.0.1");
+  assert.equal(clientAddress("10.0.0.1", "203.0.113.7", 2), "10.0.0.1");
+  assert.equal(clientAddress("10.0.0.1", "9.9.9.9, nonsense", 1), "10.0.0.1");
+  assert.equal(clientAddress("10.0.0.1", "9.9.9.9, ", 1), "10.0.0.1");
+  assert.equal(clientAddress(undefined, undefined, 1), "");
 });

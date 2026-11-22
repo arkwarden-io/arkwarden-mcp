@@ -89,3 +89,46 @@ export function bearerToken(authorization: string | undefined): string | null {
   const token = match?.[1];
   return token !== undefined && TOKEN_SHAPE.test(token) ? token : null;
 }
+
+/** The most proxies in front of the server that the setting may name. */
+const MAX_TRUSTED_PROXY_HOPS = 10;
+
+/**
+ * `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS`: how many reverse proxies sit in front of the
+ * server, as a whole number from 0 to `MAX_TRUSTED_PROXY_HOPS`. Unset or empty is 0: no
+ * forwarded header is read. Anything else throws, so a typo fails at start-up instead of
+ * quietly trusting (or ignoring) the header.
+ */
+export function parseTrustedProxyHops(raw: string | undefined): number {
+  const text = raw?.trim() ?? "";
+  if (text === "") return 0;
+  const hops = /^\d{1,3}$/.test(text) ? Number(text) : Number.NaN;
+  if (!Number.isInteger(hops) || hops > MAX_TRUSTED_PROXY_HOPS) {
+    throw new Error(
+      `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS must be a whole number from 0 to ${MAX_TRUSTED_PROXY_HOPS} ` +
+        `(the number of reverse proxies in front of this server); got "${text.slice(0, 40)}".`,
+    );
+  }
+  return hops;
+}
+
+/**
+ * The address a request's per-address limits are counted against. With no trusted proxy
+ * it is the socket's own. With `trustedProxyHops` = N it is the Nth entry from the RIGHT of
+ * `X-Forwarded-For`: the address the closest trusted proxy saw connect to it. Entries to
+ * its left were supplied by the client or an earlier hop and can say anything, so the
+ * leftmost entry is never used. A header with fewer than N entries, or an entry that is not
+ * an IP address, falls back to the socket's address.
+ */
+export function clientAddress(
+  socketAddress: string | undefined,
+  forwardedFor: string | string[] | undefined,
+  trustedProxyHops: number,
+): string {
+  const fallback = socketAddress ?? "";
+  if (trustedProxyHops <= 0 || forwardedFor === undefined) return fallback;
+  const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
+  const entries = header.split(",").map((entry) => entry.trim());
+  const entry = entries[entries.length - trustedProxyHops];
+  return entry !== undefined && isIP(entry) !== 0 ? entry : fallback;
+}

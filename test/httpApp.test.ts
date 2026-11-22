@@ -33,7 +33,7 @@ const TOKEN_B = "iwvr_clientB_fedcba9876543210";
 const TOKEN_REJECTED = "iwvr_rejected_aaaaaaaaaaaaaaaa";
 /** A well-formed token the Cloud has never heard of: the gate must refuse it. */
 const TOKEN_UNKNOWN = "iwvr_unknown_bbbbbbbbbbbbbbbb";
-/** A real token minted without the `read` scope: the Cloud authenticates it, then 403s the scope. */
+/** A real token minted with one narrow scope and no `read`: whoami needs no scope, so it is valid. */
 const TOKEN_NO_READ = "iwvr_noreadscope_cccccccccccc";
 /** What the server's own config holds in one test: it must never be used. */
 const TOKEN_SERVER = "iwvr_serverown_zzzzzzzzzzzzzzzz";
@@ -629,17 +629,15 @@ async function startCloud(): Promise<{
   const server = createHttpServer((req, res) => {
     const authorization = req.headers.authorization;
     // The route the server asks about a token before it serves it.
-    if (req.url === "/api/crosswalk") {
+    if (req.url === "/api/v1/whoami") {
       probes.push(authorization);
       if (authorization === `Bearer ${TOKEN_UNKNOWN}`) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Invalid token" }));
-      } else if (authorization === `Bearer ${TOKEN_NO_READ}`) {
-        res.writeHead(403, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "Token missing required scope: read" }));
       } else {
+        const scopes = authorization === `Bearer ${TOKEN_NO_READ}` ? ["scim:write"] : ["read"];
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ version: "1", frameworks: [], entitled: "starter" }));
+        res.end(JSON.stringify({ org_id: "org-1", scopes, kind: "org_token" }));
       }
       return;
     }
@@ -931,7 +929,7 @@ describe("a token is checked against the Cloud before anything runs", () => {
     );
   });
 
-  it("serves a real token that was minted without the read scope", async () => {
+  it("serves a real token whatever scopes it holds, because whoami needs none", async () => {
     const cloud = await startCloud();
     const { url } = await start({ config: { ...config, apiUrl: cloud.url } });
     const res = await fetch(`${url}/mcp`, {
@@ -982,8 +980,19 @@ describe("a token is checked against the Cloud before anything runs", () => {
     assert.equal(res.status, 503);
   });
 
+  it("does not treat a 200 that is not a whoami answer as an acceptance", async () => {
+    const odd = await startBrokenCloud(200);
+    const { url } = await start({ config: { ...config, apiUrl: odd.url } });
+    const res = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: { ...mcpHeaders, ...bearer(TOKEN_A) },
+      body: toolsList,
+    });
+    assert.equal(res.status, 503);
+  });
+
   it("does not treat a redirect or an unexpected status from the Cloud as an acceptance", async () => {
-    for (const status of [302, 404, 429]) {
+    for (const status of [302, 403, 404, 429]) {
       const odd = await startBrokenCloud(status);
       const { url } = await start({ config: { ...config, apiUrl: odd.url } });
       const res = await fetch(`${url}/mcp`, {
@@ -993,6 +1002,79 @@ describe("a token is checked against the Cloud before anything runs", () => {
       });
       assert.equal(res.status, 503, `Cloud answered ${status}`);
     }
+  });
+
+  it("refuses an address 429 once it has tried too many new tokens, and still answers from memory", async () => {
+    const cloud = await startBrokenCloud(401);
+    const { url } = await start({
+      config: { ...config, apiUrl: cloud.url },
+      tokenCheck: { maxChecksPerAddressPerMinute: 2 },
+    });
+    const post = (token: string) =>
+      fetch(`${url}/mcp`, { method: "POST", headers: { ...mcpHeaders, ...bearer(token) }, body: toolsList });
+    const made = (i: number) => `iwvr_madeup${i}_aaaaaaaaaaaaaaaa`;
+
+    assert.equal((await post(made(0))).status, 401);
+    assert.equal((await post(made(1))).status, 401);
+    const limited = await post(made(2));
+    assert.equal(limited.status, 429);
+    assert.match(limited.headers.get("retry-after") ?? "", /^[1-9]\d*$/);
+    assert.equal(limited.headers.get("connection"), "close");
+    const body = (await limited.json()) as { error: { message: string } };
+    assert.match(body.error.message, /this address/);
+    assert.equal(body.error.message.includes(made(2)), false);
+    assert.equal(cloud.hits(), 2, "the third token was never put to the Cloud");
+    assert.equal((await post(made(0))).status, 401, "a token already refused is answered from memory");
+    assert.equal(cloud.hits(), 2);
+  });
+
+  describe("behind trusted proxies", () => {
+    const made = (i: number) => `iwvr_madeup${i}_aaaaaaaaaaaaaaaa`;
+    const run = async (hops: number | undefined) => {
+      const cloud = await startBrokenCloud(401);
+      const { url } = await start({
+        config: { ...config, apiUrl: cloud.url },
+        tokenCheck: { maxChecksPerAddressPerMinute: 1 },
+        ...(hops === undefined ? {} : { trustedProxyHops: hops }),
+      });
+      return (token: string, forwardedFor?: string) =>
+        fetch(`${url}/mcp`, {
+          method: "POST",
+          headers: {
+            ...mcpHeaders,
+            ...bearer(token),
+            ...(forwardedFor === undefined ? {} : { "x-forwarded-for": forwardedFor }),
+          },
+          body: toolsList,
+        });
+    };
+
+    it("counts the entry the nearest proxy saw, so a spoofed leftmost entry changes nothing", async () => {
+      const post = await run(1);
+      assert.equal((await post(made(0), "1.1.1.1, 203.0.113.7")).status, 401);
+      assert.equal((await post(made(1), "2.2.2.2, 203.0.113.7")).status, 429, "same client, a new spoof");
+      assert.equal((await post(made(2), "203.0.113.7")).status, 429, "same client, no spoof");
+      assert.equal((await post(made(3), "1.1.1.1, 203.0.113.8")).status, 401, "another client has its own count");
+    });
+
+    it("reads no forwarded header when no proxy is trusted", async () => {
+      for (const hops of [undefined, 0]) {
+        const post = await run(hops);
+        assert.equal((await post(made(0), "203.0.113.7")).status, 401);
+        assert.equal((await post(made(1), "203.0.113.8")).status, 429, `hops ${hops}`);
+      }
+    });
+
+    it("falls back to the connection's address when the entry is missing or not an address", async () => {
+      for (const header of ["not-an-ip", "1.1.1.1, ", "1.1.1.1:8080, [::1", ""]) {
+        const post = await run(1);
+        assert.equal((await post(made(0), header)).status, 401);
+        assert.equal((await post(made(1))).status, 429, `header ${JSON.stringify(header)} counted as the socket`);
+      }
+      const post = await run(2);
+      assert.equal((await post(made(0), "203.0.113.7")).status, 401);
+      assert.equal((await post(made(1))).status, 429, "fewer entries than hops");
+    });
   });
 
   it("lets one token hold only its share of the in-flight slots", async () => {

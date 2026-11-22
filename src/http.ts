@@ -12,7 +12,8 @@
  *     a request without one is refused 401.
  *   - A new token is checked against the Cloud before any body is read or any tool
  *     runs (the answer is cached briefly): one the Cloud does not accept is refused
- *     401, and while the Cloud cannot be asked the request is refused 503. Nothing,
+ *     401, and while the Cloud cannot be asked the request is refused 503. An address
+ *     that tries too many new tokens in a minute is refused 429. Nothing,
  *     the token-free tools included, runs for a caller the Cloud has not vouched for.
  *   - Binds 127.0.0.1 by default. Exposing it (INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0)
  *     REQUIRES an origin allow-list (INFRAWEAVER_MCP_ALLOWED_ORIGINS), so an exposed
@@ -22,6 +23,8 @@
  *     Off loopback, INFRAWEAVER_MCP_ALLOWED_HOSTS names the hosts clients dial.
  *   - CORS is OFF on loopback unless an origin allow-list is set — a local IDE
  *     doesn't need cross-origin browser access. Off loopback the list is required.
+ *   - New tokens are rate-limited per network address, so a flood of made-up ones
+ *     from one address cannot crowd out other callers' real tokens.
  *   - In-flight requests are capped so a flood can't exhaust memory, and one token
  *     may hold only a share of the slots.
  */
@@ -29,7 +32,7 @@
 import { bootOrExit } from "./boot.js";
 import { loadConfig, parsePositiveInt } from "./config.js";
 import { createHttpApp } from "./httpApp.js";
-import { assertBindIsSafe, isLoopbackBind } from "./httpSecurity.js";
+import { assertBindIsSafe, isLoopbackBind, parseTrustedProxyHops } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { shutdownGracefully } from "./shutdown.js";
 
@@ -79,6 +82,18 @@ const MAX_INFLIGHT_PER_CLIENT = parsePositiveInt(
   "INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT",
 );
 
+// New tokens one address may put to the Cloud in a minute (cached answers are free).
+const MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE = parsePositiveInt(
+  process.env.INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE,
+  30,
+  "INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE",
+);
+
+// Reverse proxies in front of this server: 0 reads no forwarded header.
+const TRUSTED_PROXY_HOPS = bootOrExit("invalid HTTP transport configuration", () =>
+  parseTrustedProxyHops(process.env.INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS),
+);
+
 const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
   createHttpApp({
     config,
@@ -87,6 +102,8 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
     allowedOrigins,
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: MAX_INFLIGHT_PER_CLIENT,
+    trustedProxyHops: TRUSTED_PROXY_HOPS,
+    tokenCheck: { maxChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE },
   }),
 );
 
@@ -106,6 +123,8 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     cors: allowedOrigins.length > 0 ? allowedOrigins : "disabled",
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),
+    maxTokenChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE,
+    trustedProxyHops: TRUSTED_PROXY_HOPS,
   });
 });
 
