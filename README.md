@@ -217,6 +217,18 @@ Two trusted-publishing facts that outlive any single release:
 - The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
 - The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is checked against the Cloud (a made-up `iwvr_…` string is refused, and an outage refuses everyone: it fails closed) and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests overall and per token, and defaults CORS closed. Being stateless, it holds no per-client session for an attacker to exhaust or hijack; the one shared table is the findings cache described above.
 
+## Contributor License Agreement
+
+All contributions are accepted under the [Contributor License Agreement](CLA.md), enforced by the
+CLA Assistant workflow ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)). On your first
+pull request the `CLA Assistant` status check asks you to sign by commenting
+
+> I have read the CLA Document and I hereby sign the CLA
+
+once, which covers all your future pull requests. The CLA lets the project owner relicense
+contributions, which is what allows a commercial licence to be offered alongside the AGPL; a plain
+DCO sign-off does not grant that right.
+
 ## License
 
 Copyright © 2026 Gabriel Ignat.
@@ -225,3 +237,5 @@ Licensed under the **GNU Affero General Public License v3.0 or later**
 (`AGPL-3.0-or-later`). This is network-copyleft: if you run a modified version of
 this server as a network service, you must offer its source to that service's
 users. See [LICENSE](./LICENSE) for the full text.
+
+A commercial licence is also available for organisations that cannot use this server under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@infraweaver.io](mailto:contact@infraweaver.io).
