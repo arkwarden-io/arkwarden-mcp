@@ -1,6 +1,6 @@
 # Examples: remediate loop + keyless evidence verification
 
-Two flows the infraweaver Cloud MCP server enables from your IDE agent.
+Two flows the Infraweaver MCP server enables from your IDE agent.
 
 ## 1. Close the loop — find → fix → track
 
@@ -9,7 +9,7 @@ button. It is **off by default** and not even listed to the agent: start the ser
 with `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` to turn it on (for example, add it to the
 `env` block of your `mcp.json`). It needs an org token with the **`remediate:write`** scope (human-minted
 tokens carry it; re-mint an older token if it predates the scope) and the
-infraweaver GitHub App installed on the org. It opens **one PR per concern for a
+Infraweaver GitHub App installed on the org. It opens **one PR per concern for a
 human to review — it never merges**.
 
 Ask your agent naturally:

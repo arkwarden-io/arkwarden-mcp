@@ -1,4 +1,4 @@
-# infraweaver-mcp — the Cloud MCP server
+# infraweaver-mcp — the Infraweaver MCP server
 
 TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
 express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's Infraweaver
@@ -13,7 +13,7 @@ Schema with JSON output works; raw shapes are the deprecated v1 overload). The S
 `Client` defaults to the 2025 connect sequence, so tests and `scripts/smoke.mjs` pin it:
 `versionNegotiation: { mode: { pin: "2026-07-28" } }`.
 
-**Not to be confused with the engine's local `infraweaver mcp` command** in
+**Not to be confused with the Infraweaver Action's local `infraweaver mcp` command** in
 `../infraweaver-action`. That one runs the Terraform scanners on a working tree. This one reads
 posture the Cloud has already recorded. Same protocol, different product surface — a change here
 is not a change there.
