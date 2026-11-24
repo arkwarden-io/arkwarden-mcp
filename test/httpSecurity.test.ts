@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   allowedHostname,
   assertBindIsSafe,
+  assertTrustedProxyHopsSet,
   bearerToken,
   clientAddress,
   isLoopbackBind,
@@ -83,6 +84,28 @@ test("allowedHostname reduces an allow-list entry to the hostname the SDK compar
   assert.equal(allowedHostname("[::1]:3010"), "[::1]");
   assert.equal(allowedHostname("[::1]"), "[::1]");
   assert.equal(allowedHostname("::1"), "[::1]");
+});
+
+test("assertTrustedProxyHopsSet leaves loopback alone, set or not", () => {
+  for (const raw of [undefined, "", "  ", "0", "1"]) {
+    assert.doesNotThrow(() => assertTrustedProxyHopsSet("127.0.0.1", raw), String(raw));
+  }
+});
+
+test("assertTrustedProxyHopsSet refuses a non-loopback bind with the setting unset or empty", () => {
+  for (const raw of [undefined, "", "   "]) {
+    assert.throws(
+      () => assertTrustedProxyHopsSet("0.0.0.0", raw),
+      /INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS is unset/,
+      String(raw),
+    );
+  }
+});
+
+test("assertTrustedProxyHopsSet accepts an explicit value off loopback, 0 included", () => {
+  for (const raw of ["0", "1", " 2 "]) {
+    assert.doesNotThrow(() => assertTrustedProxyHopsSet("0.0.0.0", raw), raw);
+  }
 });
 
 test("parseTrustedProxyHops defaults to none and takes a small whole number", () => {

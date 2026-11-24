@@ -71,6 +71,29 @@ export function assertBindIsSafe(
 }
 
 /**
+ * Off loopback the server must be told how many reverse proxies are in front of it, in
+ * `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS`, even when the answer is 0. Unset, the per-address
+ * limits count the connection's own address, and behind a platform proxy or load balancer
+ * that is the proxy's: every caller shares one bucket (30 new token checks a minute and a
+ * quarter of the check slots for the whole deployment), so one anonymous client posting
+ * made-up tokens locks everyone out. No default is right for every platform, so an unset
+ * value is refused rather than guessed. 0 is allowed only when written down.
+ */
+export function assertTrustedProxyHopsSet(
+  bindAddress: string,
+  rawHops: string | undefined,
+): void {
+  if (isLoopbackBind(bindAddress)) return;
+  if ((rawHops?.trim() ?? "") !== "") return;
+  throw new Error(
+    `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
+      "INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS is unset. Set it to the number of reverse proxies in " +
+      "front of this server (1 behind a single platform proxy such as Railway), or to 0 if clients " +
+      "connect directly. Left out, every caller behind a proxy would share one rate-limit bucket.",
+  );
+}
+
+/**
  * What an infraweaver token looks like: the `iwvr_` prefix and a URL-safe body. It is
  * checked before the token is forwarded anywhere, so a header that is not one (an
  * injected line break, a space, an unrelated credential) never reaches the Cloud and
@@ -96,7 +119,7 @@ const MAX_TRUSTED_PROXY_HOPS = 10;
 /**
  * `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS`: how many reverse proxies sit in front of the
  * server, as a whole number from 0 to `MAX_TRUSTED_PROXY_HOPS`. Unset or empty is 0: no
- * forwarded header is read. Anything else throws, so a typo fails at start-up instead of
+ * forwarded header is read (off loopback {@link assertTrustedProxyHopsSet} refuses unset first). Anything else throws, so a typo fails at start-up instead of
  * quietly trusting (or ignoring) the header.
  */
 export function parseTrustedProxyHops(raw: string | undefined): number {

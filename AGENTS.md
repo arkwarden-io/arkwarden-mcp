@@ -97,7 +97,7 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
   address (`req.socket.remoteAddress`; with `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` = N > 0, the Nth
   entry from the RIGHT of `X-Forwarded-For`, never the leftmost, falling back to the socket when
   the header is short or the entry is not an IP; default 0 reads no header, so behind a proxy the
-  limit is then shared; validated at start-up, 0 to 10, in `parseTrustedProxyHops`): a quarter of the check slots in flight and 30 new checks a minute per address (IPv6 by
+  limit is then shared; validated at start-up, 0 to 10, in `parseTrustedProxyHops`; a non-loopback bind refuses to start with it unset, `0` allowed only when explicit, in `assertTrustedProxyHopsSet`): a quarter of the check slots in flight and 30 new checks a minute per address (IPv6 by
   /64), past which the request is a 429 and the Cloud is not asked, so a flood of made-up tokens
   from one address leaves the slots to others; held answers are free and uncounted. The gate puts it on `req.auth`, the Node adapter hands it to the `createMcpHandler`
   factory as `ctx.authInfo`, and each request's server is built with `{ ...config, apiToken }`

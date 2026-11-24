@@ -32,7 +32,12 @@
 import { bootOrExit } from "./boot.js";
 import { loadConfig, parsePositiveInt } from "./config.js";
 import { createHttpApp } from "./httpApp.js";
-import { assertBindIsSafe, isLoopbackBind, parseTrustedProxyHops } from "./httpSecurity.js";
+import {
+  assertBindIsSafe,
+  assertTrustedProxyHopsSet,
+  isLoopbackBind,
+  parseTrustedProxyHops,
+} from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { shutdownGracefully } from "./shutdown.js";
 
@@ -64,6 +69,7 @@ for (const name of ["INFRAWEAVER_API_TOKEN", "INFRAWEAVER_MCP_AUTH_TOKEN"]) {
 // Fail fast rather than silently exposing the server to the network.
 try {
   assertBindIsSafe(BIND_ADDRESS, allowedOrigins);
+  assertTrustedProxyHopsSet(BIND_ADDRESS, process.env.INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS);
 } catch (err) {
   logger.error("unsafe HTTP transport configuration", {
     error: err instanceof Error ? err.message : String(err),
@@ -89,7 +95,8 @@ const MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE = parsePositiveInt(
   "INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE",
 );
 
-// Reverse proxies in front of this server: 0 reads no forwarded header.
+// Reverse proxies in front of this server: 0 reads no forwarded header. Off loopback the
+// setting was required above, so a hosted deployment never defaults into one shared bucket.
 const TRUSTED_PROXY_HOPS = bootOrExit("invalid HTTP transport configuration", () =>
   parseTrustedProxyHops(process.env.INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS),
 );
