@@ -41,3 +41,9 @@ test("flags a body with no badge label as not a badge, rather than as no report"
   assert.equal(p.hasReport, false);
   assert.equal(p.posture, "unknown");
 });
+
+test("maps 'not verified' to the not-verified posture id, never to a posture", () => {
+  const p = parseHealthBadge(badge("not verified"));
+  assert.equal(p.posture, "not-verified");
+  assert.equal(p.score, null);
+});

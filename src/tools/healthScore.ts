@@ -23,7 +23,7 @@ const outputShape = {
     .number()
     .nullable()
     .describe("0–100 Cyber Essentials health score, or null."),
-  posture: z.string().describe("clean | advisory | action-required | unknown."),
+  posture: z.string().describe("clean | advisory | action-required | not-verified (the latest status could not be decided) | unknown."),
   badgeUrl: z.string(),
 } as const;
 

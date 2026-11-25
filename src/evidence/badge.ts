@@ -15,6 +15,8 @@ const POSTURE_BY_LABEL: Record<string, string> = {
   advisory: "advisory",
   "action required": "action-required",
   "no public report": "unknown",
+  // The latest status could not be decided (no review, or an inconclusive one).
+  "not verified": "not-verified",
 };
 
 interface ParsedBadge {
