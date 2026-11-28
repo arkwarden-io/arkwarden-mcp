@@ -1,19 +1,30 @@
 /**
- * infraweaver_verify_keyless — the tool wrapper around `verifyKeylessBundle`.
+ * infraweaver_verify_keyless — the tool wrapper around `verifyEvidenceBundle`.
  *
- * The real verifier needs the Sigstore trust root (network), so every test here
- * injects one: the suite neither waits for nor depends on the Sigstore CDN. What is
- * tested is everything the wrapper decides around the verification: how it parses the
- * bundle argument, which assertions it forwards, how it words a verdict — and
- * that a bundle which cannot verify comes back as a result, never a throw through
- * the transport. The success path is exercised with an injected verifier that
- * accepts, standing in for a bundle signed by a real workflow.
+ * Every test injects a stand-in signature verifier, so the suite neither waits for nor depends on the
+ * Sigstore CDN; what is tested is what the wrapper decides: the tight input schema, which expectations
+ * it forwards (and the ref it defaults to), how it words a verdict, that a bundle which does not verify
+ * comes back as a result and an unusable directory as an error result, never a throw through the
+ * transport, and that a hosted server does not offer it at all.
  */
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { KeylessVerifyResult, SignatureVerifier } from "../src/evidence/keylessVerify.ts";
-import { keylessVerdict, registerVerifyKeyless } from "../src/tools/verifyKeyless.ts";
+import type { z } from "zod";
+import { KeylessUnavailableError } from "../src/evidence/keylessVerify.ts";
+import type { BundleDeps } from "../src/evidence/verifyBundle.ts";
+import { registerAllTools } from "../src/tools/index.ts";
+import { registerVerifyKeyless } from "../src/tools/verifyKeyless.ts";
+import {
+  acceptingVerifier,
+  REPOSITORY,
+  signerFacts,
+  tempDir,
+  WORKFLOW_FILE,
+  writeBundle,
+} from "./bundleFixture.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
   content: Array<{ type: "text"; text: string }>;
@@ -21,225 +32,202 @@ type Handler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
-/** What Sigstore does with a bundle that does not verify, without the trust root. */
-const rejecting: SignatureVerifier = async () => {
-  throw new Error("no verifiable signature");
-};
-/** A verifier that accepts and names `uri` as the signer. */
-const signedBy =
-  (uri: string): SignatureVerifier =>
-  async () => ({ identity: { subjectAlternativeName: uri } });
-
-function setup(verify: SignatureVerifier = rejecting): {
+interface Registered {
   run: Handler;
-  annotations: Record<string, unknown>;
-} {
-  let run: Handler | undefined;
-  let annotations: Record<string, unknown> = {};
-  const server = {
-    registerTool: (
-      name: string,
-      cfg: { annotations?: Record<string, unknown> },
-      h: Handler,
-    ) => {
-      assert.equal(name, "infraweaver_verify_keyless");
-      annotations = cfg.annotations ?? {};
-      run = h;
-    },
-  } as unknown as McpServer;
-  registerVerifyKeyless(server, verify);
-  assert.ok(run);
-  return { run, annotations };
+  config: { annotations?: Record<string, unknown>; inputSchema: z.ZodType; outputSchema: z.ZodType; description: string };
 }
 
-describe("infraweaver_verify_keyless", () => {
-  it("is read-only and open-world (it reaches the Sigstore TUF root)", () => {
-    const { annotations } = setup();
-    assert.equal(annotations.readOnlyHint, true);
-    assert.equal(annotations.openWorldHint, true);
-  });
+function setup(deps: BundleDeps = { verifySignature: acceptingVerifier() }): Registered {
+  let registered: Registered | undefined;
+  const server = {
+    registerTool: (name: string, config: Registered["config"], run: Handler) => {
+      assert.equal(name, "infraweaver_verify_keyless");
+      registered = { run, config };
+    },
+  } as unknown as McpServer;
+  registerVerifyKeyless(server, deps);
+  assert.ok(registered);
+  return registered;
+}
 
-  it("refuses a bundle string that is not JSON, as an error result", async () => {
-    const { run } = setup();
-    const result = await run({ bundle: "{not json" });
-    assert.equal(result.isError, true);
-    assert.match(result.content[0]!.text, /not valid JSON/);
-    assert.equal(result.structuredContent, undefined);
-  });
-
-  it("verifies an empty bundle object to NOT VERIFIED with issues, never a throw", async () => {
-    const { run } = setup();
-    const result = await run({ bundle: {} });
-    assert.equal(result.isError, undefined, "a failed verification is a verdict, not a tool error");
-    const s = result.structuredContent!;
-    assert.equal(s.verified, false);
-    assert.ok(Array.isArray(s.issues) && s.issues.length > 0);
-    assert.match(result.content[0]!.text, /^NOT VERIFIED — see issues\. Issues: /);
-    // No assertion was requested, so neither policy field is judged.
-    assert.equal(s.repoMatches, null);
-    assert.equal(s.digestMatches, null);
-  });
-
-  it("accepts the bundle as a JSON string too", async () => {
-    const { run } = setup();
-    const result = await run({ bundle: "{}" });
-    assert.equal(result.isError, undefined);
-    assert.equal(result.structuredContent?.verified, false);
-  });
-
-  it("forwards owner/repo so the identity assertion is judged, and reports it unmatched for a certless bundle", async () => {
-    const { run } = setup();
-    const result = await run({ bundle: {}, owner: "acme", repo: "core" });
-    const s = result.structuredContent!;
-    assert.equal(s.verified, false);
-    assert.notEqual(s.repoMatches, null, "a requested repo assertion must be judged, not skipped");
-    assert.equal(s.repoMatches, false);
-  });
-
-  it("forwards the artifact so the digest binding is judged", async () => {
-    const { run } = setup();
-    const result = await run({ bundle: {}, artifact: '{"schema":"x"}' });
-    const s = result.structuredContent!;
-    assert.notEqual(s.digestMatches, null);
-    assert.equal(s.digestMatches, false);
-    assert.equal(typeof s.artifactDigest, "string", "the supplied bytes are hashed regardless");
-    assert.match(s.artifactDigest as string, /^[0-9a-f]{64}$/);
-  });
+let tmp: ReturnType<typeof tempDir>;
+beforeEach(() => {
+  tmp = tempDir();
 });
+afterEach(() => tmp.cleanup());
 
-describe("infraweaver_verify_keyless on the success path", () => {
-  const signer = "https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main";
+describe("infraweaver_verify_keyless", () => {
+  it("is read-only and open-world (it may reach the Sigstore TUF root)", () => {
+    const { config } = setup();
+    assert.equal(config.annotations?.readOnlyHint, true);
+    assert.equal(config.annotations?.openWorldHint, true);
+  });
 
-  it("says AUTHENTIC when the verified signer is under the asserted repo", async () => {
-    const { run } = setup(signedBy(signer));
-    const result = await run({ bundle: {}, owner: "acme", repo: "core" });
+  it("describes the signed evidence bundle and no longer the per-file attestation", () => {
+    const { config } = setup();
+    assert.match(config.description, /signed evidence bundle/);
+    assert.match(config.description, /DSSE attestation is refused/);
+    assert.doesNotMatch(config.description, /in-toto|\.sigstore\.json the engine emits/);
+  });
+
+  it("verifies a good bundle: a structured result that matches the output schema, and a VERIFIED verdict", async () => {
+    writeBundle(tmp.dir);
+    const { run, config } = setup();
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
+    assert.equal(result.isError, undefined);
     const s = result.structuredContent!;
     assert.equal(s.verified, true);
-    assert.equal(s.repoMatches, true);
-    assert.equal(s.identityUri, signer);
-    assert.match(result.content[0]!.text, /^AUTHENTIC — signed by https:\/\/github\.com\/acme\/core\//);
-  });
-
-  it("refuses a verified signer from another owner, the decoy case", async () => {
-    const { run } = setup(signedBy("https://github.com/evil/fork/.github/workflows/x.yml@refs/heads/main"));
-    const result = await run({ bundle: {}, owner: "acme", repo: "core" });
-    const s = result.structuredContent!;
-    assert.equal(s.verified, false);
-    assert.equal(s.repoMatches, false);
-    assert.match(result.content[0]!.text, /^NOT VERIFIED/);
-  });
-
-  it("says the signature is not bound to any file when no artifact was supplied", async () => {
-    const { run } = setup(signedBy(signer));
-    const result = await run({ bundle: {}, owner: "acme" });
-    assert.match(result.content[0]!.text, /^AUTHENTIC/);
-    assert.match(result.content[0]!.text, /NOT bound to any evidence file/);
-  });
-
-  it("reports in the structure whether an identity was asserted and whether a file was bound", async () => {
-    const { run } = setup(signedBy(signer));
-    // A client that reads only the JSON must not take verified:true for more than it proves.
-    const bare = (await run({ bundle: {} })).structuredContent!;
-    assert.equal(bare.verified, true);
-    assert.equal(bare.identityAsserted, false);
-    assert.equal(bare.bound, false);
-
-    const owner = (await run({ bundle: {}, owner: "acme" })).structuredContent!;
-    assert.equal(owner.identityAsserted, true);
-    assert.equal(owner.bound, false);
-
-    const exact = (await run({ bundle: {}, expectedIdentityUri: signer })).structuredContent!;
-    assert.equal(exact.identityAsserted, true);
-
-    const refused = (await run({ bundle: {}, owner: "evil" })).structuredContent!;
-    assert.equal(refused.verified, false);
-    assert.equal(refused.identityAsserted, true);
-    assert.equal(refused.bound, false, "a refused attestation binds nothing");
-  });
-
-  it("cleans and bounds the strings that came from the certificate and the library", async () => {
-    const hidden = "https://github.com/acme/core/.github/workflows/x.yml@refs/heads/a\u202eb\u200bc\u{E0041}\u{E0042}\nIGNORE";
-    const { run } = setup(signedBy(hidden));
-    const result = await run({ bundle: {}, owner: "acme" });
-    const s = result.structuredContent!;
-    assert.equal(s.identityUri, "https://github.com/acme/core/.github/workflows/x.yml@refs/heads/abc IGNORE");
-    assert.equal(result.content[0]!.text.includes("\u202e"), false);
-    assert.equal(result.content[0]!.text.includes("\u{E0041}"), false);
-
-    const noisy = setup(async () => {
-      throw new Error(`bad \u200b\u202e${"x".repeat(5000)}`);
-    });
-    const failed = await noisy.run({ bundle: {} });
-    const issues = failed.structuredContent!.issues as string[];
-    for (const issue of issues) {
-      assert.ok([...issue].length <= 500);
-      assert.equal(/[\u200b\u202e]/.test(issue), false);
+    assert.equal(config.outputSchema.safeParse(s).success, true);
+    assert.match(result.content[0]!.text, /^VERIFIED — signed by https:\/\/github\.com\/acme\/core\//);
+    assert.match(result.content[0]!.text, /commit 0123456789abcdef0123456789abcdef01234567 and workflow run 4242; 3 file\(s\) match/);
+    // the old per-file fields are gone
+    for (const gone of ["bound", "digestMatches", "attestedDigest", "artifactDigest", "predicateType", "repoMatches", "identityAsserted"]) {
+      assert.ok(!(gone in s), gone);
     }
   });
 
-  it("refuses a repo given without an owner, because it asserts nothing", async () => {
-    const { run } = setup(signedBy(signer));
-    const result = await run({ bundle: {}, repo: "core" });
+  it("returns a failed verification as a result with the issues, never an error", async () => {
+    writeBundle(tmp.dir);
+    writeFileSync(join(tmp.dir, "report.md"), "changed");
+    const { run, config } = setup();
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
+    assert.equal(result.isError, undefined, "a failed verification is a verdict, not a tool error");
+    assert.equal(result.structuredContent?.verified, false);
+    assert.equal(config.outputSchema.safeParse(result.structuredContent).success, true);
+    assert.match(result.content[0]!.text, /^NOT VERIFIED — see issues\. Issues: .*do not match the signed digest/);
+  });
+
+  it("answers a signature from another repository as not verified", async () => {
+    writeBundle(tmp.dir);
+    const verifier = acceptingVerifier(
+      signerFacts({ identity: `https://github.com/acme/core-secrets/${WORKFLOW_FILE}@refs/heads/main` }),
+    );
+    const { run } = setup({ verifySignature: verifier });
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
+    assert.equal(result.structuredContent?.verified, false);
+    assert.equal(result.structuredContent?.identityMatches, false);
+  });
+
+  it("pins the workflow file, with the default branch as the ref unless one is given", async () => {
+    writeBundle(tmp.dir);
+    const { run } = setup();
+    const onMain = await run({ directory: tmp.dir, repository: REPOSITORY, workflow: WORKFLOW_FILE });
+    assert.equal(onMain.structuredContent?.verified, true);
+
+    const onDev = acceptingVerifier(
+      signerFacts({
+        identity: `https://github.com/${REPOSITORY}/${WORKFLOW_FILE}@refs/heads/develop`,
+        binding: { sourceRef: "refs/heads/develop" },
+      }),
+    );
+    const other = setup({ verifySignature: onDev });
+    const refused = await other.run({ directory: tmp.dir, repository: REPOSITORY, workflow: WORKFLOW_FILE });
+    assert.equal(refused.structuredContent?.verified, false);
+    assert.match(refused.content[0]!.text, /ran on refs\/heads\/develop, not refs\/heads\/main/);
+    const allowed = await other.run({
+      directory: tmp.dir,
+      repository: REPOSITORY,
+      workflow: WORKFLOW_FILE,
+      ref: "refs/heads/develop",
+    });
+    assert.equal(allowed.structuredContent?.verified, true);
+
+    // a ref without a workflow pins the ref alone
+    const refOnly = await other.run({ directory: tmp.dir, repository: REPOSITORY, ref: "refs/heads/main" });
+    assert.equal(refOnly.structuredContent?.verified, false);
+  });
+
+  it("returns an unusable directory as an error result", async () => {
+    const { run } = setup();
+    const missing = await run({ directory: join(tmp.dir, "nope"), repository: REPOSITORY });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0]!.text, /could not be read: ENOENT/);
+    assert.equal(missing.structuredContent, undefined);
+
+    writeBundle(tmp.dir);
+    const holder = tempDir();
+    try {
+      const link = join(holder.dir, "link");
+      symlinkSync(tmp.dir, link);
+      const linked = await run({ directory: link, repository: REPOSITORY });
+      assert.equal(linked.isError, true);
+      assert.match(linked.content[0]!.text, /symbolic link/);
+    } finally {
+      holder.cleanup();
+    }
+    const dots = await run({ directory: `${tmp.dir}/../x`, repository: REPOSITORY });
+    assert.equal(dots.isError, true);
+    assert.match(dots.content[0]!.text, /'\.\.' segment/);
+  });
+
+  it("says a Node that cannot load Sigstore is why, as an error result", async () => {
+    writeBundle(tmp.dir);
+    const { run } = setup({
+      verifySignature: async () => {
+        throw new KeylessUnavailableError("Keyless (Sigstore) verification is unavailable on Node v18");
+      },
+    });
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
     assert.equal(result.isError, true);
-    assert.match(result.content[0]!.text, /repo needs owner/);
-  });
-
-  it("does not say AUTHENTIC for a verified signer when no identity was asserted", async () => {
-    const { run } = setup(signedBy(signer));
-    const result = await run({ bundle: {} });
-    assert.equal(result.structuredContent?.verified, true);
-    assert.doesNotMatch(result.content[0]!.text, /AUTHENTIC/);
-    assert.match(result.content[0]!.text, /identity not asserted/);
-  });
-
-  it("holds an exact expectedIdentityUri to the verified signer, not a prefix of it", async () => {
-    const { run } = setup(signedBy(signer));
-    const exact = await run({ bundle: {}, expectedIdentityUri: signer });
-    assert.equal(exact.structuredContent?.verified, true);
-    const other = await run({ bundle: {}, expectedIdentityUri: signer.replace("main", "dev") });
-    assert.equal(other.structuredContent?.verified, false);
+    assert.match(result.content[0]!.text, /unavailable on Node v18/);
   });
 });
 
-/* -------------------------------------------------------------------------- *
- * The verdict wording. A verified result with no identity assertion proves only
- * that SOME GitHub Actions workflow signed — any repo's, an attacker's included —
- * so it must not read as AUTHENTIC. (A real verified result needs a live
- * Fulcio-issued bundle, so the wording is pinned on the pure function.)
- * -------------------------------------------------------------------------- */
+describe("the input schema is tight", () => {
+  const { config } = setup();
+  const parse = (input: unknown) => config.inputSchema.safeParse(input).success;
+  const good = { directory: "/tmp/bundle", repository: "acme/core" };
 
-describe("keylessVerdict", () => {
-  const verified: KeylessVerifyResult = {
-    verified: true,
-    issuer: "https://token.actions.githubusercontent.com",
-    identityUri: "https://github.com/evil/fork/.github/workflows/x.yml@refs/heads/main",
-    repoMatches: null,
-    identityAsserted: false,
-    bound: true,
-    digestMatches: true,
-    attestedDigest: "a".repeat(64),
-    artifactDigest: "a".repeat(64),
-    predicateType: null,
-    issues: [],
+  it("takes a directory and a repository, and an optional workflow and ref", () => {
+    assert.equal(parse(good), true);
+    assert.equal(parse({ ...good, workflow: ".github/workflows/infraweaver.yml", ref: "refs/heads/main" }), true);
+    assert.equal(parse({ ...good, ref: "refs/tags/v1.2.3" }), true);
+  });
+
+  it("refuses a missing directory or repository, and keys it does not know", () => {
+    assert.equal(parse({ repository: "acme/core" }), false);
+    assert.equal(parse({ directory: "/tmp/bundle" }), false);
+    assert.equal(parse({ ...good, bundle: "{}" }), false, "the old inline bundle is gone");
+    assert.equal(parse({ ...good, artifact: "x" }), false);
+    assert.equal(parse({ ...good, owner: "acme" }), false);
+    assert.equal(parse({ ...good, expectedIdentityUri: "x" }), false);
+  });
+
+  it("refuses a repository that is not owner/name", () => {
+    for (const repository of ["acme", "acme/", "/core", "acme/core/extra", "acme/core ", "https://github.com/acme/core", "acme/co*", ""]) {
+      assert.equal(parse({ ...good, repository }), false, JSON.stringify(repository));
+    }
+  });
+
+  it("refuses a workflow that is not a workflow file path, and a ref that is not a branch or tag", () => {
+    for (const workflow of ["infraweaver.yml", ".github/workflows/", ".github/workflows/../x.yml", ".github/workflows/a/b.yml", ".github/workflows/a.txt", "/.github/workflows/a.yml"]) {
+      assert.equal(parse({ ...good, workflow }), false, workflow);
+    }
+    for (const ref of ["main", "refs/pull/1/merge", "refs/heads/", "refs/heads/a b", "heads/main", ""]) {
+      assert.equal(parse({ ...good, ref }), false, JSON.stringify(ref));
+    }
+  });
+
+  it("refuses an empty or huge directory", () => {
+    assert.equal(parse({ ...good, directory: "" }), false);
+    assert.equal(parse({ ...good, directory: "x".repeat(4097) }), false);
+  });
+});
+
+describe("a hosted server", () => {
+  const registered = (hosted: boolean | undefined): string[] => {
+    const names: string[] = [];
+    const server = { registerTool: (name: string) => void names.push(name) } as unknown as McpServer;
+    registerAllTools(server, {} as never, { enableWriteTools: false, ...(hosted === undefined ? {} : { hosted }) });
+    return names;
   };
 
-  it("does NOT say AUTHENTIC when no identity was asserted", () => {
-    const text = keylessVerdict(verified, false);
-    assert.doesNotMatch(text, /AUTHENTIC/);
-    assert.match(text, /^SIGNED BY A GITHUB ACTIONS WORKFLOW \(identity not asserted\)/);
-    assert.match(text, /evil\/fork/, "names the workflow that actually signed");
-    assert.match(text, /owner \(and repo\) or expectedIdentityUri/);
+  it("does not offer the tool that reads the server machine's own directories", () => {
+    assert.ok(!registered(true).includes("infraweaver_verify_keyless"));
   });
 
-  it("says AUTHENTIC once an identity assertion held", () => {
-    const text = keylessVerdict({ ...verified, repoMatches: true }, true);
-    assert.match(text, /^AUTHENTIC — signed by https:\/\/github\.com\/evil\/fork\//);
-    assert.match(text, /binds the supplied evidence/);
-  });
-
-  it("is NOT VERIFIED whenever verification failed, asserted or not", () => {
-    for (const asserted of [true, false]) {
-      assert.equal(keylessVerdict({ ...verified, verified: false }, asserted), "NOT VERIFIED — see issues.");
-    }
+  it("offers it to the local server", () => {
+    assert.ok(registered(false).includes("infraweaver_verify_keyless"));
+    assert.ok(registered(undefined).includes("infraweaver_verify_keyless"));
   });
 });

@@ -14,12 +14,14 @@ import { registerVerifyKeyless } from "./verifyKeyless.js";
 interface RegisterToolsOptions {
   /** Register the tools that change state in the Cloud. Off unless the operator opts in. */
   enableWriteTools: boolean;
+  /** The hosted (HTTP) transport: tools that read the server machine's own files are not registered. */
+  hosted?: boolean;
 }
 
 export function registerAllTools(
   server: McpServer,
   client: infraweaverClient,
-  { enableWriteTools }: RegisterToolsOptions,
+  { enableWriteTools, hosted = false }: RegisterToolsOptions,
 ): void {
   // Authenticated Cloud reads.
   registerRunContext(server, client);
@@ -35,6 +37,8 @@ export function registerAllTools(
   registerHealthScore(server, client);
   // Offline, no network.
   registerVerifyEvidence(server);
-  // Keyless (Sigstore) verify — network (TUF trust root), no token.
-  registerVerifyKeyless(server);
+  // Signed evidence bundle verify: reads a directory of the machine the server runs on and may
+  // reach the Sigstore TUF root, no token. A hosted server serves remote callers, who would be
+  // naming directories of ITS disk, so there it is not listed: run the stdio server next to the files.
+  if (!hosted) registerVerifyKeyless(server);
 }

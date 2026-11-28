@@ -1,72 +1,189 @@
 /**
- * Verify a KEYLESS (Sigstore) evidence attestation — the second evidence tier the
- * engine produces via `terraform_emit_evidence` / `terraform_emit_vex` when
- * `INFRAWEAVER_KEYLESS_SIGNING=true`.
+ * Verify the KEYLESS (Sigstore) signature of a signed evidence bundle: the message signature
+ * over the exact bytes of `SHA256SUMS`, made by a GitHub Actions workflow's ephemeral OIDC
+ * identity (a short-lived Fulcio certificate plus a Rekor transparency-log entry).
  *
- * Unlike the Ed25519 tier (offline, verified against a pinned fingerprint), a
- * keyless attestation is verified by CERTIFICATE IDENTITY: the Sigstore bundle
- * carries a short-lived Fulcio cert bound to the GitHub Actions workflow that
- * signed it, plus a Rekor transparency-log inclusion proof. Verification (network,
- * via the Sigstore TUF trust root) proves the DSSE signature is valid AND the
- * signing identity is a GitHub Actions OIDC identity — then we assert the cert's
- * SAN belongs to the expected repo and the in-toto subject digest matches the
- * evidence file you hold. That replaces "does this fingerprint match?" with
- * "was this signed by *this repo's* workflow, provably, in a public log?".
+ * With sigstore-js' verify-only packages this proves that the signature is valid over those bytes,
+ * that the certificate chains to a Fulcio CA in the trusted root and was valid when the signature was
+ * made, that its issuer is GitHub Actions' OIDC, and that a transparency log in the trusted root
+ * recorded it. What it hands back is who signed: the certificate identity and the GitHub claims
+ * Fulcio put in the certificate, for the caller to hold to the repository, the commit and the run.
  *
- * The extraction helpers are pure (no network) so they unit-test without a live
- * TUF fetch; {@link verifyKeylessBundle} performs the actual Sigstore verify.
+ * A DSSE envelope is refused before any of that: the library verifies an envelope's own payload and
+ * never looks at the bytes it was given, so any attestation the repository's workflow ever signed
+ * (build provenance, an SBOM) would "verify" over forged sums.
+ *
+ * TRUST ROOT. The Sigstore trusted root (Fulcio CAs, Rekor keys) comes through TUF from Sigstore's
+ * public-good repository, which rotates keys, so the live copy is preferred and fetched with a short
+ * timeout. If that cannot be done (no route out, a TUF error, a slow mirror) the root shipped inside
+ * `@sigstore/tuf` is used with no network call at all, so a verification never fails because the
+ * mirror is down. Against the shipped root a log or CA newer than this release verifies as failed
+ * until the package is bumped or the mirror is reachable.
  */
 
-import { createHash, X509Certificate } from "node:crypto";
-import type { SerializedBundle as Bundle } from "@sigstore/bundle";
-import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
-
-/** Every GitHub Actions OIDC token is issued by this fixed issuer — safe to pin. */
-const GITHUB_ACTIONS_OIDC_ISSUER =
-  "https://token.actions.githubusercontent.com";
+import { createHash } from "node:crypto";
+import { GITHUB_ACTIONS_ISSUER } from "./signedBundle.js";
 
 /** Thrown when the Sigstore verification libraries cannot be loaded on this Node. */
 export class KeylessUnavailableError extends Error {}
 
-type SigstoreSigner = { identity?: { subjectAlternativeName?: string } };
-type SigstorePolicy = {
-  subjectAlternativeName?: string;
-  extensions?: { issuer?: string };
-};
+/** What a verified signature says about its signer. */
+export interface SignerFacts {
+  /** The certificate SAN: `https://github.com/<owner>/<repo>/.github/workflows/<file>@<ref>`. */
+  identity: string;
+  issuer: string;
+  /** The Rekor log index of the first entry in the bundle. */
+  logIndex: number;
+  /** The GitHub claims in the certificate, each null when it does not carry one. */
+  binding: {
+    sourceRepositoryUri: string | null;
+    sourceDigest: string | null;
+    sourceRef: string | null;
+    runInvocationUri: string | null;
+  };
+}
 
-/** The TUF fetch settings sigstore's own `verify` uses by default. */
-const TUF_RETRY = { retries: 2 };
-const TUF_TIMEOUT_MS = 5000;
+export type SignatureCheck =
+  | ({ ok: true } & SignerFacts)
+  | { ok: false; reason: string };
 
-/**
- * Sigstore's verify-only packages (`@sigstore/verify`, `@sigstore/tuf`,
- * `@sigstore/bundle`) are imported lazily, on the first keyless verify. Their
- * dependency graph needs a newer Node than this package's floor (one of the
- * transitive deps `require()`s an ESM-only module), so a static import made the
- * WHOLE server crash on load on an older Node. Loaded here, only this one tool
- * needs the newer Node, and it says so instead of taking every tool down.
- *
- * This is the same flow as the `sigstore` package's own `verify()` (trusted root
- * from TUF, then Verifier over the deserialized bundle) without that package's
- * signing stack, which verifying never uses.
- */
-/** The three verify-only Sigstore packages, loaded together. */
+/** Checks `bundle` over `sums`; Sigstore's own verifier by default, a stand-in in tests. */
+export type SumsSignatureVerifier = (bundle: unknown, sums: Buffer) => Promise<SignatureCheck>;
+
+const TUF_TIMEOUT_MS = 4000;
+
+/** Sigstore's verify-only packages, loaded together. */
 type SigstoreLibs = [
   typeof import("@sigstore/bundle"),
   typeof import("@sigstore/tuf"),
   typeof import("@sigstore/verify"),
 ];
 
+/**
+ * The packages are imported lazily, on the first verify. Their dependency graph needs a newer Node
+ * than this package's floor (one of the transitive deps `require()`s an ESM-only module), so a static
+ * import made the WHOLE server crash on load on an older Node. Loaded here, only this one tool needs
+ * the newer Node, and it says so instead of taking every tool down.
+ */
 const loadSigstoreLibs = (): Promise<SigstoreLibs> =>
   Promise.all([import("@sigstore/bundle"), import("@sigstore/tuf"), import("@sigstore/verify")]);
 
-export async function verifyWithSigstore(
-  bundle: Bundle,
-  policy: SigstorePolicy,
-  // The packages themselves by default; a test hands in its own so the TUF fetch
-  // (network) is not needed to run the real verifier over a bundle.
+interface TrustedRootOptions {
+  /** Where TUF keeps its cache; the library's own default when unset. */
+  cachePath?: string;
+  mirrorURL?: string;
+}
+
+/** The live trusted root, else the one shipped with `@sigstore/tuf`. */
+export async function loadTrustedRoot(
+  tuf: SigstoreLibs[1],
+  options: TrustedRootOptions = {},
+): ReturnType<SigstoreLibs[1]["getTrustedRoot"]> {
+  try {
+    return await tuf.getTrustedRoot({ ...options, retry: { retries: 0 }, timeout: TUF_TIMEOUT_MS });
+  } catch {
+    return await tuf.getTrustedRoot({ ...options, forceCache: true });
+  }
+}
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The v0.3 media types: the current one and the legacy parameterised form. */
+const V03_MEDIA_TYPES = new Set([
+  "application/vnd.dev.sigstore.bundle.v0.3+json",
+  "application/vnd.dev.sigstore.bundle+json;version=0.3",
+]);
+
+/**
+ * Why `bundle` is not a message signature over `sums`, or null when it is. A DSSE envelope is
+ * refused whatever else the bundle holds (an envelope beside a valid message signature included),
+ * and the digest the bundle records must be the SHA-256 of `sums`.
+ */
+export function messageSignatureProblem(bundle: unknown, sums: Buffer): string | null {
+  if (!record(bundle)) return "The Sigstore bundle is not a JSON object.";
+  if ("dsseEnvelope" in bundle) {
+    return "The Sigstore bundle is a DSSE attestation, not a message signature over SHA256SUMS; it would be verified over its own payload, never over the sums. Refused.";
+  }
+  if (typeof bundle.mediaType !== "string" || !V03_MEDIA_TYPES.has(bundle.mediaType)) {
+    return `The Sigstore bundle is not the v0.3 format (${String(bundle.mediaType)}).`;
+  }
+  const message = bundle.messageSignature;
+  if (!record(message)) return "The Sigstore bundle has no messageSignature.";
+  const digest = message.messageDigest;
+  if (!record(digest) || digest.algorithm !== "SHA2_256" || typeof digest.digest !== "string") {
+    return "The Sigstore bundle does not record a SHA-256 digest of what it signed.";
+  }
+  const expected = createHash("sha256").update(sums).digest();
+  if (!Buffer.from(digest.digest, "base64").equals(expected)) {
+    return "The Sigstore bundle signs a different SHA256SUMS than the one in the directory.";
+  }
+  return null;
+}
+
+/** Fulcio's GitHub claims in the certificate. */
+const OID_SOURCE_REPOSITORY = "1.3.6.1.4.1.57264.1.12";
+const OID_SOURCE_DIGEST = "1.3.6.1.4.1.57264.1.13";
+const OID_SOURCE_REF = "1.3.6.1.4.1.57264.1.14";
+const OID_RUN_INVOCATION = "1.3.6.1.4.1.57264.1.21";
+
+/** The text of a DER UTF8String (tag 0x0c, short or one/two-byte long length) that fills `value` exactly, or null. */
+function derUtf8String(value: Uint8Array): string | null {
+  const bytes = Buffer.from(value);
+  if (bytes[0] !== 0x0c || bytes.length < 2) return null;
+  let length = bytes[1] as number;
+  let offset = 2;
+  if (length >= 0x80) {
+    const width = length & 0x7f;
+    if (width < 1 || width > 2 || bytes.length < 2 + width) return null;
+    length = 0;
+    for (let i = 0; i < width; i++) length = length * 256 + (bytes[2 + i] as number);
+    offset += width;
+  }
+  return bytes.length - offset === length ? bytes.subarray(offset).toString("utf8") : null;
+}
+
+type CertificateOids = ReadonlyArray<{
+  oid?: { id: readonly number[] } | undefined;
+  value?: Uint8Array | undefined;
+}>;
+
+function bindingOf(oids: CertificateOids | undefined): SignerFacts["binding"] {
+  const claim = (oid: string): string | null => {
+    const found = (oids ?? []).find((entry) => entry.oid?.id?.join(".") === oid);
+    return found?.value ? derUtf8String(found.value) : null;
+  };
+  return {
+    sourceRepositoryUri: claim(OID_SOURCE_REPOSITORY),
+    sourceDigest: claim(OID_SOURCE_DIGEST),
+    sourceRef: claim(OID_SOURCE_REF),
+    runInvocationUri: claim(OID_RUN_INVOCATION),
+  };
+}
+
+/** The index of the first transparency-log entry in a bundle, or null. */
+function logIndexOf(bundle: unknown): number | null {
+  const entries = (bundle as { verificationMaterial?: { tlogEntries?: Array<{ logIndex?: unknown }> } })
+    ?.verificationMaterial?.tlogEntries;
+  const index = Number(entries?.[0]?.logIndex);
+  return Number.isSafeInteger(index) && index >= 0 ? index : null;
+}
+
+/**
+ * Sigstore's verification of `bundle` over `sums` against the trusted root, pinned to the GitHub
+ * Actions issuer, with at least one transparency-log entry and one certificate-transparency SCT.
+ * NETWORK for the live trusted root (cached on disk by TUF), none when it falls back to the shipped one.
+ */
+export async function verifySumsWithSigstore(
+  bundle: unknown,
+  sums: Buffer,
+  // The packages and the trusted-root cache by default; a test hands in its own.
   load: () => Promise<SigstoreLibs> = loadSigstoreLibs,
-): Promise<SigstoreSigner> {
+  trustedRoot: TrustedRootOptions = {},
+): Promise<SignatureCheck> {
+  const problem = messageSignatureProblem(bundle, sums);
+  if (problem) return { ok: false, reason: problem };
+
   let libs: SigstoreLibs;
   try {
     libs = await load();
@@ -77,344 +194,40 @@ export async function verifyWithSigstore(
       }). Upgrade to a Node that the @sigstore packages' own \`engines\` range accepts; every other tool works on this Node.`,
     );
   }
-  const [{ bundleFromJSON }, tuf, { Verifier, toSignedEntity, toTrustMaterial }] =
-    libs;
-  const trustedRoot = await tuf.getTrustedRoot({
-    retry: TUF_RETRY,
-    timeout: TUF_TIMEOUT_MS,
-  });
-  const verifier = new Verifier(toTrustMaterial(trustedRoot), {});
-  return verifier.verify(toSignedEntity(bundleFromJSON(bundle)), policy);
-}
+  const [{ bundleFromJSON }, tuf, { Verifier, toSignedEntity, toTrustMaterial }] = libs;
 
-export interface KeylessVerifyResult {
-  /** DSSE signature valid, cert chains to the Sigstore root, Rekor inclusion holds,
-   *  and (when requested) the identity policy matched. False ⇒ do not trust. */
-  verified: boolean;
-  /** The signing certificate's OIDC issuer (should be GitHub Actions). */
-  issuer: string | null;
-  /** The cert SAN URI — the exact workflow identity that signed (e.g.
-   *  `https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main`). */
-  identityUri: string | null;
-  /** True when `identityUri` is under `https://github.com/{owner}/{repo}/` — or
-   *  under `https://github.com/{owner}/` when only an owner was supplied. Null
-   *  when no owner was supplied to check against. */
-  repoMatches: boolean | null;
-  /** True when the caller asserted WHO signed (an owner, owner/repo or an exact
-   *  identity URI). When false, `verified` says only that SOME GitHub Actions
-   *  workflow signed: any repository's would have passed. */
-  identityAsserted: boolean;
-  /** True when the attestation was bound to the evidence file the caller holds
-   *  (its subject digest matched the supplied artifact). When false, `verified`
-   *  says nothing about which file the attestation covers. */
-  bound: boolean;
-  /** True when the in-toto subject digest equals the sha256 of the supplied
-   *  artifact bytes. Null when no artifact was supplied. */
-  digestMatches: boolean | null;
-  /** The sha256 the attestation binds (from the in-toto subject). */
-  attestedDigest: string | null;
-  /** The sha256 of the artifact the caller supplied, if any. */
-  artifactDigest: string | null;
-  /** The in-toto predicateType of the signed statement. */
-  predicateType: string | null;
-  issues: string[];
-}
-
-/** Pull the leaf signing certificate (PEM) out of a serialized Sigstore bundle,
- *  handling both the single-certificate and certificate-chain encodings. When
- *  both are present it reads the chain first, the way sigstore does, so the two
- *  parsers can never disagree about which certificate is the signer's (a bundle
- *  that carries both is refused outright by {@link ambiguousBundleReason}). */
-export function leafCertificatePem(bundle: Bundle): string | null {
-  const material = (
-    bundle as { verificationMaterial?: Record<string, unknown> }
-  ).verificationMaterial;
-  if (!material) return null;
-  const single = (material.certificate as { rawBytes?: string } | undefined)
-    ?.rawBytes;
-  const chain = (
-    material.x509CertificateChain as
-      | { certificates?: Array<{ rawBytes?: string }> }
-      | undefined
-  )?.certificates?.[0]?.rawBytes;
-  const rawBytes = chain ?? single;
-  if (!rawBytes) return null;
-  const der = Buffer.from(rawBytes, "base64");
-  return new X509Certificate(der).toString();
-}
-
-/** Does a workflow-identity SAN belong to `{owner}/{repo}`? GitHub encodes it as
- *  `https://github.com/{owner}/{repo}/.github/workflows/...@ref`, so a repo match
- *  is a case-insensitive prefix check on the repo path (with a `/` boundary so
- *  `acme/core` can't match `acme/core-secrets`). */
-export function sanBelongsToRepo(
-  uri: string,
-  owner: string,
-  repo: string,
-): boolean {
-  const prefix = `https://github.com/${owner}/${repo}/`.toLowerCase();
-  return uri.toLowerCase().startsWith(prefix);
-}
-
-/** Does a workflow-identity SAN belong to any repo of `owner`? Same prefix check
- *  as {@link sanBelongsToRepo}, one path segment shorter (the `/` boundary keeps
- *  `acme` from matching `acme-evil`). */
-export function sanBelongsToOwner(uri: string, owner: string): boolean {
-  const prefix = `https://github.com/${owner}/`.toLowerCase();
-  return uri.toLowerCase().startsWith(prefix);
-}
-
-/** Why a bundle is ambiguous about who signed it or what it signed, or null when
- *  it is not. Sigstore picks ONE signer and ONE payload when a bundle offers
- *  several, and prefers a different one than a naive reader would; trusting the
- *  tool's reading of one field and sigstore's check of another is how a bundle
- *  signed by an attacker can be shown with a victim's certificate. A genuine
- *  keyless bundle carries exactly one of each, so refusing the rest costs nothing. */
-function ambiguousBundleReason(bundle: Bundle): string | null {
-  const record = bundle as {
-    verificationMaterial?: Record<string, unknown>;
-    dsseEnvelope?: unknown;
-    messageSignature?: unknown;
-  };
-  const material = record.verificationMaterial ?? {};
-  const signers = ["certificate", "x509CertificateChain", "publicKey"].filter(
-    (field) => material[field] !== undefined && material[field] !== null,
-  );
-  if (signers.length > 1) {
-    return `The bundle names its signer more than once (${signers.join(", ")}); a genuine keyless bundle carries exactly one, and readers disagree about which one counts.`;
-  }
-  if (
-    record.dsseEnvelope !== undefined &&
-    record.dsseEnvelope !== null &&
-    record.messageSignature !== undefined &&
-    record.messageSignature !== null
-  ) {
-    return "The bundle carries both a dsseEnvelope and a messageSignature; a genuine keyless attestation carries only the envelope, and readers disagree about which one is signed.";
-  }
-  return null;
-}
-
-/** An anchored, fully escaped pattern that matches exactly `value`: sigstore
- *  tests the identity policy as an unanchored regular expression. */
-function exactIdentityPattern(value: string): string {
-  return `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-}
-
-/** The in-toto Statement carried in the bundle's DSSE envelope payload (base64). */
-export function inTotoStatementOf(bundle: Bundle): {
-  predicateType?: string;
-  subject?: Array<{ digest?: { sha256?: string } }>;
-} | null {
-  const payloadB64 = (bundle as { dsseEnvelope?: { payload?: string } })
-    .dsseEnvelope?.payload;
-  if (!payloadB64) return null;
+  let root: Awaited<ReturnType<typeof loadTrustedRoot>>;
   try {
-    return JSON.parse(Buffer.from(payloadB64, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-/** The most notes passed on, and the longest of them. */
-const MAX_ISSUES = 20;
-
-/**
- * The result with every string that came from the bundle, the certificate or the
- * verification library cleaned and bounded: the signer's identity is whatever the
- * workflow's ref name was, and a library error can quote the bundle. The checks
- * ran on the raw values before this point.
- */
-function cleaned(result: KeylessVerifyResult): KeylessVerifyResult {
-  const clean = (value: string | null, max: number): string | null =>
-    value === null ? null : cleanText(value, max);
-  return {
-    ...result,
-    issuer: clean(result.issuer, MAX_IDENTIFIER_CHARS),
-    identityUri: clean(result.identityUri, MAX_MESSAGE_CHARS),
-    attestedDigest: clean(result.attestedDigest, MAX_IDENTIFIER_CHARS),
-    predicateType: clean(result.predicateType, MAX_IDENTIFIER_CHARS),
-    issues: result.issues.slice(0, MAX_ISSUES).map((issue) => cleanText(issue, MAX_MESSAGE_CHARS)),
-  };
-}
-
-export interface KeylessVerifyOptions {
-  /** The evidence artifact bytes, to bind the attestation to the file you hold. */
-  artifactBytes?: string | Buffer;
-  /** Assert the signing workflow belongs to this owner — and to `owner/repo`
-   *  when `repo` is given too (SAN prefix check). `repo` alone asserts nothing. */
-  owner?: string;
-  repo?: string;
-  /** Assert an EXACT signing identity (the full cert SAN URI), matched as a
-   *  literal string, never as a pattern. Stricter than the repo check; use when
-   *  you know the exact workflow + ref. */
-  expectedIdentityUri?: string;
-}
-
-type SignaturePolicy = {
-  certificateIssuer: string;
-  certificateIdentityURI?: string;
-};
-export type SignatureVerifier = (
-  bundle: Bundle,
-  policy: SignaturePolicy,
-) => Promise<SigstoreSigner>;
-
-/**
- * Verify a keyless attestation bundle. Performs the live Sigstore verification
- * (DSSE signature + Fulcio cert chain to the TUF-fetched trust root + Rekor
- * inclusion), pinning the GitHub Actions OIDC issuer, then layers the repo-SAN
- * and subject-digest assertions. NETWORK (TUF trust root; cached after first use).
- */
-export async function verifyKeylessBundle(
-  bundle: Bundle,
-  options: KeylessVerifyOptions = {},
-  // Sigstore's own verifier by default; injectable so the verdict logic runs
-  // in tests without the TUF trust root.
-  verifySignature?: SignatureVerifier,
-): Promise<KeylessVerifyResult> {
-  const issues: string[] = [];
-
-  const statement = inTotoStatementOf(bundle);
-  const attestedDigest = statement?.subject?.[0]?.digest?.sha256 ?? null;
-  const predicateType = statement?.predicateType ?? null;
-
-  let artifactDigest: string | null = null;
-  let digestMatches: boolean | null = null;
-  if (options.artifactBytes !== undefined) {
-    const data =
-      typeof options.artifactBytes === "string"
-        ? Buffer.from(options.artifactBytes, "utf8")
-        : options.artifactBytes;
-    artifactDigest = createHash("sha256").update(data).digest("hex");
-    digestMatches =
-      attestedDigest !== null && attestedDigest === artifactDigest;
-    if (!digestMatches) {
-      issues.push(
-        "The attestation's subject digest does NOT match the supplied artifact — this bundle attests a different file.",
-      );
-    }
-  }
-
-  const identityAsserted = Boolean(options.owner || options.expectedIdentityUri);
-  const refuse = (): KeylessVerifyResult => cleaned({
-    verified: false,
-    issuer: null,
-    identityUri: null,
-    repoMatches: options.owner ? false : null,
-    identityAsserted,
-    bound: false,
-    digestMatches,
-    attestedDigest,
-    artifactDigest,
-    predicateType,
-    issues,
-  });
-
-  // A bundle that offers more than one signer or payload is refused before any
-  // identity is read: sigstore and a second reader would pick different ones.
-  const ambiguity = ambiguousBundleReason(bundle);
-  if (ambiguity) {
-    issues.push(ambiguity);
-    return refuse();
-  }
-
-  // `new X509Certificate(...)` throws on bytes that are not a certificate. A
-  // bundle carrying garbage in its verificationMaterial is a verdict, not a
-  // crash: refusing to trust a malformed bundle IS the verifier working, and it
-  // is the one answer this tool exists to give. The certificate is parsed only
-  // to say why; the identity the verdict rests on comes from sigstore below.
-  try {
-    leafCertificatePem(bundle);
+    root = await loadTrustedRoot(tuf, trustedRoot);
   } catch (error) {
-    issues.push(
-      `The bundle's signing certificate could not be parsed: ${
+    return {
+      ok: false,
+      reason: `No Sigstore trusted root is available, live or shipped: ${
         error instanceof Error ? error.message : String(error)
       }`,
-    );
+    };
   }
 
-  // The signer is whatever sigstore verified, not what this tool read from the
-  // JSON, so a second certificate field cannot swap the identity reported.
-  let signatureValid = false;
-  let identityUri: string | null = null;
   try {
-    const verifyWith =
-      verifySignature ??
-      ((b: Bundle, policy: SignaturePolicy) =>
-        verifyWithSigstore(b, {
-          // The mapping sigstore's verify applies to its public options.
-          extensions: { issuer: policy.certificateIssuer },
-          ...(policy.certificateIdentityURI
-            ? { subjectAlternativeName: policy.certificateIdentityURI }
-            : {}),
-        }));
-    const signer = await verifyWith(bundle, {
-      certificateIssuer: GITHUB_ACTIONS_OIDC_ISSUER,
-      // Sigstore tests this as an unanchored regular expression: anchor and
-      // escape it so "exact" means exact, then compare the verified SAN again.
-      ...(options.expectedIdentityUri
-        ? {
-            certificateIdentityURI: exactIdentityPattern(
-              options.expectedIdentityUri,
-            ),
-          }
-        : {}),
+    const verifier = new Verifier(toTrustMaterial(root), { tlogThreshold: 1, ctlogThreshold: 1 });
+    const signer = verifier.verify(toSignedEntity(bundleFromJSON(bundle), sums), {
+      extensions: { issuer: GITHUB_ACTIONS_ISSUER },
     });
-    signatureValid = true;
-    identityUri = signer.identity?.subjectAlternativeName ?? null;
+    const identity = signer.identity?.subjectAlternativeName;
+    const issuer = signer.identity?.extensions?.issuer;
+    const logIndex = logIndexOf(bundle);
+    // A certificate with no identity, or a bundle with no log entry, is not a keyless GitHub signature.
+    if (!identity || !issuer || logIndex === null) {
+      return {
+        ok: false,
+        reason: "The Sigstore bundle carries no certificate identity or no transparency-log entry.",
+      };
+    }
+    return { ok: true, identity, issuer, logIndex, binding: bindingOf(signer.identity?.oids) };
   } catch (error) {
-    if (error instanceof KeylessUnavailableError) throw error;
-    issues.push(
-      `Sigstore verification failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    return {
+      ok: false,
+      reason: `Sigstore verification failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
-
-  let identityMatches = true;
-  if (signatureValid && options.expectedIdentityUri) {
-    identityMatches = identityUri === options.expectedIdentityUri;
-    if (!identityMatches) {
-      issues.push(
-        `The signing workflow identity (${identityUri ?? "none"}) is NOT the expected identity.`,
-      );
-    }
-  }
-
-  // An owner on its own is still an assertion: skipping it would let ANY
-  // GitHub workflow pass for a caller who asked "was this signed by acme?".
-  // It is judged on the verified signer only; with no verified signer the
-  // assertion cannot hold.
-  let repoMatches: boolean | null = null;
-  if (options.owner) {
-    repoMatches =
-      identityUri !== null &&
-      (options.repo
-        ? sanBelongsToRepo(identityUri, options.owner, options.repo)
-        : sanBelongsToOwner(identityUri, options.owner));
-    if (!repoMatches && signatureValid) {
-      issues.push(
-        `The signing workflow identity (${identityUri ?? "none"}) is NOT under github.com/${options.owner}${options.repo ? `/${options.repo}` : ""}.`,
-      );
-    }
-  }
-
-  // `verified` requires the cryptographic proof AND every requested assertion.
-  const verified =
-    signatureValid &&
-    identityMatches &&
-    digestMatches !== false &&
-    repoMatches !== false;
-
-  return cleaned({
-    verified,
-    issuer: signatureValid ? GITHUB_ACTIONS_OIDC_ISSUER : null,
-    identityUri,
-    repoMatches,
-    identityAsserted,
-    bound: verified && digestMatches === true,
-    digestMatches,
-    attestedDigest,
-    artifactDigest,
-    predicateType,
-    issues,
-  });
 }

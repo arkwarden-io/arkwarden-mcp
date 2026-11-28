@@ -1,173 +1,163 @@
 /**
- * infraweaver_verify_keyless — verify a KEYLESS (Sigstore) evidence attestation:
- * the `.sigstore.json` bundle the engine emits alongside its evidence / VEX when
- * keyless signing is on. Complements infraweaver_verify_evidence (Ed25519, offline,
- * fingerprint-pinned): this checks a workflow-identity + transparency-log proof.
+ * infraweaver_verify_keyless — verify a SIGNED EVIDENCE BUNDLE: the flat directory the Infraweaver
+ * Action (Refactor and Import) writes when keyless signing is on, holding the evidence files, a
+ * `manifest.json`, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Complements
+ * infraweaver_verify_evidence (Ed25519, offline, fingerprint-pinned): this checks a workflow-identity
+ * and transparency-log proof, and that every file is the one that was signed.
  *
- * It verifies the DSSE signature against the Sigstore trust root (fetched via
- * TUF — this tool makes network calls, unlike the offline Ed25519 verify), pins
- * the GitHub Actions OIDC issuer, and — when you supply them — asserts the signing
- * workflow belongs to a repo and that the attestation's subject digest matches the
- * evidence file you hold.
+ * It reads the directory you name on the machine this server runs on, verifies the Sigstore message
+ * signature over SHA256SUMS against the trusted root (TUF: the tool may call the network, and falls
+ * back to the root shipped with sigstore-js when it cannot), holds the signing certificate to the
+ * repository you expect, the commit and the workflow run in the manifest, and re-hashes every file.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { SerializedBundle as Bundle } from "@sigstore/bundle";
-import {
-  type KeylessVerifyResult,
-  KeylessUnavailableError,
-  type SignatureVerifier,
-  verifyKeylessBundle,
-} from "../evidence/keylessVerify.js";
+import { BundleDirectoryError } from "../evidence/bundleDir.js";
+import { KeylessUnavailableError } from "../evidence/keylessVerify.js";
+import { type BundleDeps, type BundleVerification, verifyEvidenceBundle } from "../evidence/verifyBundle.js";
 import { fail, guard, ok } from "./shared.js";
 
-/**
- * The headline for a keyless result. Sigstore plus the pinned issuer only proves
- * SOME GitHub Actions workflow signed — any repo's. So "AUTHENTIC" is reserved
- * for a result where the caller asserted WHO (an owner, owner/repo or an exact
- * identity URI) and it held; without that, the verdict says what was proven and
- * no more.
- */
-export function keylessVerdict(
-  result: KeylessVerifyResult,
-  identityAsserted: boolean,
-): string {
+/** One line saying what was proven, and of whom. */
+function bundleVerdict(result: BundleVerification): string {
   if (!result.verified) return "NOT VERIFIED — see issues.";
-  const binds = result.digestMatches
-    ? " and binds the supplied evidence"
-    : "; NOT bound to any evidence file (pass the raw evidence bytes as artifact to bind one)";
-  if (!identityAsserted) {
-    return (
-      `SIGNED BY A GITHUB ACTIONS WORKFLOW (identity not asserted) — ${result.identityUri ?? "an unidentified workflow"}` +
-      `${binds}. Any GitHub workflow would have passed this check; pass owner (and repo) or expectedIdentityUri to assert who signed.`
-    );
-  }
-  return `AUTHENTIC — signed by ${result.identityUri ?? "a GitHub Actions workflow"}${binds}.`;
+  const files = `${result.files.matching} file(s) match SHA256SUMS`;
+  return `VERIFIED — signed by ${result.identity ?? "a GitHub Actions workflow"}; the certificate was issued for commit ${result.manifest?.commit ?? "?"} and workflow run ${result.manifest?.workflowRunId ?? "?"}; ${files}.`;
 }
+
+/** The ref a pinned workflow is expected on when the caller names none. */
+const DEFAULT_REF = "refs/heads/main";
+
+const nameList = z.array(z.string());
 
 const outputShape = {
   verified: z
     .boolean()
     .describe(
-      "DSSE signature valid, cert chains to the Sigstore root, Rekor inclusion holds, and every requested assertion matched.",
+      "Every check passed: the signature, the signer's identity, the certificate's commit and run, the manifest and every file. False means do not trust the directory.",
     ),
+  signatureValid: z
+    .boolean()
+    .describe(
+      "The Sigstore message signature over SHA256SUMS is valid, its certificate chains to the trusted root, was issued by GitHub Actions, and a transparency log recorded it.",
+    ),
+  identity: z.string().nullable().describe("The workflow that signed (the certificate SAN)."),
   issuer: z.string().nullable(),
-  identityUri: z
-    .string()
+  logIndex: z.number().nullable().describe("The Rekor log index of the signature."),
+  identityMatches: z
+    .boolean()
+    .describe("The signing workflow is the repository (and workflow file and ref, when given) you expected, exactly."),
+  certificateBound: z
+    .boolean()
+    .describe(
+      "The certificate was issued for the manifest's commit and workflow run, so the signature cannot be a replay from another run.",
+    ),
+  certificate: z
+    .object({
+      sourceRepository: z.string().nullable(),
+      sourceCommit: z.string().nullable(),
+      sourceRef: z.string().nullable(),
+      runInvocation: z.string().nullable(),
+    })
     .nullable()
-    .describe("The exact workflow that signed (the cert SAN)."),
-  repoMatches: z.boolean().nullable(),
-  identityAsserted: z
-    .boolean()
-    .describe(
-      "Whether you asserted WHO signed (owner, owner/repo or expectedIdentityUri). When false, verified=true means only that SOME GitHub Actions workflow signed: any repository's would have passed.",
+    .describe("The GitHub claims Fulcio put in the signing certificate."),
+  manifest: z
+    .object({
+      kind: z.string(),
+      repository: z.string(),
+      runId: z.string(),
+      workflowRunId: z.string(),
+      commit: z.string(),
+      createdAt: z.string(),
+      files: z.number(),
+    })
+    .nullable()
+    .describe("The manifest, when it is valid, the one SHA256SUMS lists, and for the expected repository."),
+  files: z.object({
+    listed: z.number().describe("Files SHA256SUMS lists, manifest.json included."),
+    matching: z.number().describe("Of those, the files present with the signed digest."),
+    missing: nameList.describe("Listed but not in the directory."),
+    extra: nameList.describe("In the directory but not listed in SHA256SUMS."),
+    changed: nameList.describe("Present with another digest than the one signed."),
+    wrongSize: nameList.describe("Present with another size than the manifest gives."),
+    unsafe: nameList.describe(
+      "Symbolic links, sub-directories, special files and unreadable files: never opened.",
     ),
-  bound: z
-    .boolean()
-    .describe(
-      "Whether the attestation was bound to the evidence file you supplied as artifact. When false, verified=true says nothing about which file the attestation covers.",
-    ),
-  digestMatches: z.boolean().nullable(),
-  attestedDigest: z.string().nullable(),
-  artifactDigest: z.string().nullable(),
-  predicateType: z.string().nullable(),
+  }),
   issues: z.array(z.string()),
 } as const;
 
 const inputShape = {
-  bundle: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
-    .describe(
-      "The Sigstore bundle to verify — the `.sigstore.json` file the engine wrote next to the evidence, as a JSON object or raw JSON string.",
-    ),
-  artifact: z
+  directory: z
     .string()
+    .min(1)
+    .max(4096)
+    .describe(
+      "The signed evidence bundle: a flat directory on the machine this server runs on, holding manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files. Links and '..' segments are refused; nothing outside the directory is read.",
+    ),
+  repository: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, "a repository is owner/name")
+    .describe(
+      'The repository the evidence must come from, as "owner/name". Matched exactly (case aside), never by prefix: "acme/core" does not accept "acme/core-secrets".',
+    ),
+  workflow: z
+    .string()
+    .regex(
+      /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/,
+      "a workflow is .github/workflows/<file>.yml",
+    )
     .optional()
     .describe(
-      "The EXACT raw bytes of the evidence/VEX file the attestation covers (e.g. the contents of compliance/infraweaver-evidence.json). When supplied, the tool confirms the attestation's subject digest matches it.",
+      'Pin the signing workflow file, e.g. ".github/workflows/infraweaver.yml". Without it any workflow of the repository passes, a pull request\'s included. Matched exactly. When given, the ref defaults to refs/heads/main.',
     ),
-  owner: z
+  ref: z
     .string()
+    .regex(/^refs\/(heads|tags)\/\S+$/, "a ref is refs/heads/<branch> or refs/tags/<tag>")
     .optional()
     .describe(
-      "Assert the signing workflow belongs to this repo owner. A prefix check on the certificate identity: ANY workflow file on ANY ref (a pull request included) under the owner passes. Use expectedIdentityUri to pin the workflow and branch.",
-    ),
-  repo: z
-    .string()
-    .optional()
-    .describe(
-      "Narrow the owner assertion to this repo name (requires owner). Same prefix check: any workflow and ref in that repo passes.",
-    ),
-  expectedIdentityUri: z
-    .string()
-    .optional()
-    .describe(
-      "Assert the EXACT signing identity (full cert SAN URI, e.g. https://github.com/acme/core/.github/workflows/infraweaver.yml@refs/heads/main). Stricter than owner/repo.",
+      'Pin the git ref the signing workflow ran on, e.g. "refs/heads/main" (the default when workflow is given). State your default branch here if it is not main. Matched exactly.',
     ),
 } as const;
 
 export function registerVerifyKeyless(
   server: McpServer,
   // Sigstore's own verifier by default; a test injects one so the tool runs offline.
-  verifySignature?: SignatureVerifier,
+  deps: BundleDeps = {},
 ): void {
   server.registerTool(
     "infraweaver_verify_keyless",
     {
-      title: "infraweaver: verify keyless (Sigstore) attestation",
+      title: "infraweaver: verify a signed evidence bundle",
       description:
-        "Verify a keyless Sigstore evidence attestation (the `.sigstore.json` the engine emits with keyless " +
-        "signing on). Proves the evidence was signed by a GitHub Actions workflow's ephemeral OIDC identity " +
-        "(Fulcio cert + Rekor transparency log) — no key or fingerprint to distribute. Pass owner/repo to assert " +
-        "the signing workflow belongs to a repo, and the raw evidence bytes to bind the attestation to the file " +
-        "you hold. Makes network calls (Sigstore TUF trust root). For the Ed25519 tier use infraweaver_verify_evidence.",
-      inputSchema: z.object(inputShape),
+        "Verify a signed evidence bundle: the directory the Infraweaver Action writes with keyless signing on " +
+        "(manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files). Checks the Sigstore message " +
+        "signature over SHA256SUMS (a DSSE attestation is refused), that the signing GitHub Actions workflow is the " +
+        "repository you name (and the workflow file and ref, when given), that its certificate was issued for the " +
+        "manifest's commit and workflow run, and re-hashes every file: it reports missing, extra and changed files. " +
+        "Reads the directory on the machine the server runs on; symbolic links and '..' are refused. May call the " +
+        "network (Sigstore TUF trust root) and falls back to the shipped root. For the Ed25519 tier use " +
+        "infraweaver_verify_evidence.",
+      inputSchema: z.strictObject(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    guard(
-      "infraweaver_verify_keyless",
-      async ({ bundle, artifact, owner, repo, expectedIdentityUri }) => {
-        if (repo && !owner) {
-          return fail(
-            "repo needs owner: a repo name alone asserts nothing about who signed. Pass owner too, or expectedIdentityUri.",
-          );
+    guard("infraweaver_verify_keyless", async ({ directory, repository, workflow, ref }) => {
+      let result: BundleVerification;
+      try {
+        result = await verifyEvidenceBundle(
+          directory,
+          { repository, workflow, ref: ref ?? (workflow ? DEFAULT_REF : undefined) },
+          deps,
+        );
+      } catch (error) {
+        if (error instanceof KeylessUnavailableError || error instanceof BundleDirectoryError) {
+          return fail(error.message);
         }
-
-        let parsed: Bundle;
-        if (typeof bundle === "string") {
-          try {
-            parsed = JSON.parse(bundle) as Bundle;
-          } catch {
-            return fail("The bundle string is not valid JSON.");
-          }
-        } else {
-          parsed = bundle as unknown as Bundle;
-        }
-
-        let result: KeylessVerifyResult;
-        try {
-          result = await verifyKeylessBundle(
-            parsed,
-            {
-              ...(artifact !== undefined ? { artifactBytes: artifact } : {}),
-              ...(owner ? { owner } : {}),
-              ...(repo ? { repo } : {}),
-              ...(expectedIdentityUri ? { expectedIdentityUri } : {}),
-            },
-            verifySignature,
-          );
-        } catch (error) {
-          if (error instanceof KeylessUnavailableError) return fail(error.message);
-          throw error;
-        }
-
-        const verdict = keylessVerdict(result, result.identityAsserted);
-        const detail =
-          result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
-        return ok(`${verdict}${detail}`, { ...result });
-      },
-    ),
+        throw error;
+      }
+      const detail = result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";
+      return ok(`${bundleVerdict(result)}${detail}`, { ...result });
+    }),
   );
 }

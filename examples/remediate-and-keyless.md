@@ -1,4 +1,4 @@
-# Examples: remediate loop + keyless evidence verification
+# Examples: remediate loop + signed evidence bundle verification
 
 Two flows the Infraweaver MCP server enables from your IDE agent.
 
@@ -39,38 +39,44 @@ infraweaver_remediation_status { "owner": "acme", "repo": "platform-core",
 Lifecycle: `requested → dispatched → open` (PR) `→ merged | closed`, or
 `failed | timed_out`. Stop polling when `terminal` is `true`.
 
-## 2. Verify a keyless (Sigstore) evidence attestation
+## 2. Verify a signed evidence bundle
 
-When a run is emitted with `INFRAWEAVER_KEYLESS_SIGNING=true`, infraweaver writes a
-`<artefact>.sigstore.json` beside each evidence/VEX file — an in-toto attestation
-signed with the **workflow's ephemeral OIDC identity** (Fulcio cert + Rekor log).
-`infraweaver_verify_keyless` checks the **certificate identity** rather than a
-pinned fingerprint: no key to distribute.
+When a run is emitted with `INFRAWEAVER_KEYLESS_SIGNING=true`, the Infraweaver Action
+(Refactor and Import alike) writes a flat **evidence bundle** directory: the evidence files,
+`manifest.json`, `SHA256SUMS` (every file by bare name, the manifest included) and
+`SHA256SUMS.sigstore.json`, a Sigstore message signature over the exact bytes of
+`SHA256SUMS`, made with the **workflow's ephemeral OIDC identity** (Fulcio cert + Rekor log).
+`infraweaver_verify_keyless` checks the **certificate identity** rather than a pinned
+fingerprint: no key to distribute. It reads the directory on the machine the stdio server
+runs on (the hosted server does not offer it).
 
-> "Verify `compliance/infraweaver-evidence.json.sigstore.json` was signed by
-> `acme/platform-core`'s workflow and covers this evidence file."
+> "Verify the evidence bundle in `./compliance-evidence` came from `acme/platform-core`'s
+> `infraweaver.yml` on the default branch."
 
 ```jsonc
 infraweaver_verify_keyless {
-  "bundle":  "<contents of compliance/infraweaver-evidence.json.sigstore.json>",
-  "artifact":"<exact bytes of compliance/infraweaver-evidence.json>",  // binds the digest
-  "owner": "acme", "repo": "platform-core"
+  "directory":  "./compliance-evidence",
+  "repository": "acme/platform-core",
+  "workflow":   ".github/workflows/infraweaver.yml",  // optional: pin the workflow file
+  "ref":        "refs/heads/main"                     // optional: defaults to refs/heads/main with a workflow
 }
 // → {
 //     "verified": true,
-//     "issuer": "https://token.actions.githubusercontent.com",
-//     "identityUri": "https://github.com/acme/platform-core/.github/workflows/infraweaver.yml@refs/heads/main",
-//     "repoMatches": true,
-//     "identityAsserted": true,
-//     "bound": true,
-//     "digestMatches": true
+//     "signatureValid": true,
+//     "identity": "https://github.com/acme/platform-core/.github/workflows/infraweaver.yml@refs/heads/main",
+//     "identityMatches": true,
+//     "certificateBound": true,
+//     "manifest": { "kind": "review", "commit": "…", "workflowRunId": "…", … },
+//     "files": { "listed": 4, "matching": 4, "missing": [], "extra": [], "changed": [], "wrongSize": [], "unsafe": [] },
+//     "issues": []
 //   }
 ```
 
-`verified: true` means the DSSE signature is valid, the cert chains to the
-Sigstore trust root, the Rekor inclusion holds, **and** every assertion you
-supplied (repo, digest) matched. Read `identityAsserted` and `bound` with it:
-without an owner or `expectedIdentityUri` (`identityAsserted: false`) it means only that
-SOME GitHub Actions workflow signed, and without the evidence bytes as `artifact`
-(`bound: false`) it says nothing about which file the attestation covers. For the classic Ed25519 tier use
-`infraweaver_verify_evidence` (offline, fingerprint-pinned) instead.
+`verified: true` means the signature is valid over `SHA256SUMS`, the certificate chains to the
+Sigstore trust root and the Rekor inclusion holds, the signing workflow is **exactly** the
+repository (and workflow file and ref) you named, never a prefix of it, the certificate was
+issued for the manifest's commit and workflow run, `manifest.json` is the one the sums list
+and is valid, and every listed file is present with the signed digest and size, with nothing
+else in the directory. A DSSE attestation is refused, and so is anything that is not a
+regular file straight inside the directory (symbolic links, sub-directories, `..`). For the
+classic Ed25519 tier use `infraweaver_verify_evidence` (offline, fingerprint-pinned) instead.

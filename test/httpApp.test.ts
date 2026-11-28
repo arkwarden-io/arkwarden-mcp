@@ -111,7 +111,11 @@ async function connect(
   return client;
 }
 
-/** What a server lists with write tools off, which is the default. */
+/**
+ * What a hosted server lists with write tools off, which is the default. It does not list
+ * infraweaver_verify_keyless: that tool reads a directory of the machine the server runs on, which a
+ * remote caller must not be able to name.
+ */
 const ALL_TOOLS = [
   "infraweaver_crosswalk",
   "infraweaver_evidence_export",
@@ -120,7 +124,6 @@ const ALL_TOOLS = [
   "infraweaver_remediation_status",
   "infraweaver_run_context",
   "infraweaver_verify_evidence",
-  "infraweaver_verify_keyless",
 ];
 
 describe("healthz", () => {
@@ -160,6 +163,17 @@ describe("/mcp — the 2026-07-28 surface", () => {
         assert.ok(tool.outputSchema, `${tool.name} has no outputSchema`);
         assert.ok(tool.annotations, `${tool.name} has no annotations`);
       }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("does not offer the directory-reading verify tool to a remote caller", async () => {
+    const { url } = await start();
+    const client = await connect(url);
+    try {
+      const { tools } = await client.listTools();
+      assert.ok(!tools.some((t) => t.name === "infraweaver_verify_keyless"));
     } finally {
       await client.close();
     }

@@ -28,7 +28,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         "Access to a repository's infraweaver Cloud posture. Use infraweaver_health_score " +
         "for a quick public read (no token), infraweaver_findings for the open Terraform findings, " +
         "infraweaver_evidence_export for signed compliance evidence, and infraweaver_verify_evidence / " +
-        "infraweaver_verify_keyless to confirm a bundle's signature. " +
+        "infraweaver_verify_keyless (a signed evidence bundle in a directory; not offered by the hosted server) to confirm a signature. " +
         (config.enableWriteTools
           ? "Every tool is read-only except infraweaver_remediate, which asks infraweaver Cloud to " +
             "dispatch a fix run that OPENS a PR for human review (it never merges; poll it with " +
@@ -39,7 +39,10 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     },
   );
 
-  registerAllTools(server, client, { enableWriteTools: config.enableWriteTools });
+  registerAllTools(server, client, {
+    enableWriteTools: config.enableWriteTools,
+    hosted: config.hosted === true,
+  });
   return server;
 }
 
