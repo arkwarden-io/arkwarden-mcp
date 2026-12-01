@@ -1,6 +1,6 @@
 {
   "name": "infraweaver-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Model Context Protocol server for Infraweaver Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
   "keywords": [
     "mcp",
