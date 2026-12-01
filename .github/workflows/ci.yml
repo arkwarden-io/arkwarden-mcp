@@ -163,8 +163,7 @@ jobs:
   # GATING: `advanced-security: false` skips the SARIF upload and the action
   # exits with zizmor's own code, so any finding fails the job. `annotations:
   # true` puts findings on the PR diff instead, and needs no `security-events`
-  # permission. The baseline was clean when this landed, so there is no
-  # .github/zizmor.yml; an accepted deviation would go there, one rule at a
+  # permission. Accepted deviations live in .github/zizmor.yml, one rule at a
   # time with its reasoning (the sibling repos' files show the style), never
   # as a blanket `disable: true`.
   zizmor:
