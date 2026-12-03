@@ -1,4 +1,6 @@
-# infraweaver-mcp
+# @arkwarden/mcp
+
+> **`infraweaver-mcp` is deprecated in favour of `@arkwarden/mcp`.** The server is the same; only the npm package name changed (the `infraweaver-mcp` and `infraweaver-mcp-http` commands keep their names). Install it with `npx -y -p @arkwarden/mcp infraweaver-mcp`.
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [Infraweaver Cloud](https://infraweaver.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
@@ -65,7 +67,7 @@ npm run build
 ```bash
 claude mcp add infraweaver \
   -e INFRAWEAVER_API_TOKEN=iwvr_your_token \
-  -- npx -y infraweaver-mcp
+  -- npx -y -p @arkwarden/mcp infraweaver-mcp
 ```
 
 **Cursor / Windsurf / any `mcp.json`** — see [`examples/mcp.json`](./examples/mcp.json):
@@ -75,7 +77,7 @@ claude mcp add infraweaver \
   "mcpServers": {
     "infraweaver": {
       "command": "npx",
-      "args": ["-y", "infraweaver-mcp"],
+      "args": ["-y", "-p", "@arkwarden/mcp", "infraweaver-mcp"],
       "env": { "INFRAWEAVER_API_TOKEN": "iwvr_your_token" }
     }
   }
@@ -159,7 +161,7 @@ npm run inspector      # open the MCP Inspector against the stdio server
 ### MCP Inspector
 
 ```bash
-npx -y @modelcontextprotocol/inspector npx -y infraweaver-mcp
+npx -y @modelcontextprotocol/inspector npx -y -p @arkwarden/mcp infraweaver-mcp
 ```
 
 Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
@@ -203,7 +205,7 @@ Two trusted-publishing facts that outlive any single release:
 
 - **The first publish of a new package name is manual.** A trusted publisher is
   configured on an existing package's settings page, so the name must exist
-  first — `0.1.0` was published by hand (`npm publish --access public`).
+  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden-io` scope on npm first.
 - **The trusted-publisher config is per package name.** Renaming the package
   needs a fresh manual first publish and a new trusted-publisher config, and the
   old name cannot be taken back cleanly: `npm unpublish` is only allowed within
@@ -214,7 +216,7 @@ Two trusted-publishing facts that outlive any single release:
 - Almost entirely read-only, and write tools are off unless `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to Infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
 - The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built. Text from the Cloud that lands in a tool result (finding descriptions and paths, error messages, identities, hashes, the notes a verifier reports) is bounded and cleaned first: control characters become spaces, and zero-width and other format characters, bidirectional overrides and isolates, the Unicode tag block and variation selectors are removed, so text cannot be hidden from a reader or reordered. The exceptions are the objects passed through whole on purpose (the evidence bundle, the crosswalk pack, run-context settings), which must reach a verifier unaltered and carry a note saying their strings are data, not instructions.
 - `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
-- The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
+- The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y -p @arkwarden/mcp infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
 - The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is checked against the Cloud (a made-up `iwvr_…` string is refused, and an outage refuses everyone: it fails closed) and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests overall and per token, and defaults CORS closed. Being stateless, it holds no per-client session for an attacker to exhaust or hijack; the one shared table is the findings cache described above.
 
 ## Contributor License Agreement

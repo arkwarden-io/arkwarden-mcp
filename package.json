@@ -1,5 +1,5 @@
 {
-  "name": "infraweaver-mcp",
+  "name": "@arkwarden/mcp",
   "version": "0.2.0",
   "description": "Model Context Protocol server for Infraweaver Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
   "keywords": [
@@ -11,13 +11,13 @@
     "evidence",
     "security"
   ],
-  "homepage": "https://github.com/infraweaver-io/infraweaver-mcp#readme",
+  "homepage": "https://github.com/arkwarden-io/infraweaver-mcp#readme",
   "bugs": {
-    "url": "https://github.com/infraweaver-io/infraweaver-mcp/issues"
+    "url": "https://github.com/arkwarden-io/infraweaver-mcp/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/infraweaver-io/infraweaver-mcp.git"
+    "url": "git+https://github.com/arkwarden-io/infraweaver-mcp.git"
   },
   "license": "AGPL-3.0-or-later",
   "author": "Gabriel Ignat",

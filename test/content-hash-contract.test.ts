@@ -2,7 +2,7 @@
  * Content-hash contract (contracts/content-hash.json).
  *
  * `src/evidence/verify.ts` forks the canonicaliser on purpose: this server
- * publishes publicly to npm and cannot depend on `@infraweaver-io/core`, whose
+ * publishes publicly to npm and cannot depend on `@arkwarden-io/core`, whose
  * `contentHash` is the Cloud SIGNER's route to the same bytes. Nothing builds or
  * fails when the two drift — every genuine bundle just stops verifying, and an
  * auditor holding a real artefact is told it is not real.

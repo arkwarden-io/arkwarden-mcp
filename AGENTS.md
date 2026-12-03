@@ -3,7 +3,7 @@
 TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
 express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's Infraweaver
 Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and streamable HTTP
-(`src/http.ts`). AGPL-3.0-or-later. Published to npm as `infraweaver-mcp`. Tool surface and
+(`src/http.ts`). AGPL-3.0-or-later. Published to npm as `@arkwarden/mcp` (the old `infraweaver-mcp` is deprecated). Tool surface and
 env vars: [README.md](README.md).
 
 **Protocol `2026-07-28` only, `legacy: "reject"` on both transports** — a decision, recorded in
@@ -123,7 +123,7 @@ why `http.ts` and `stdio.ts`, the two untested entrypoints, show up there.
 
 ## Wire shapes are hand-written here, and nothing catches drift
 
-This repo does **not** depend on `@infraweaver-io/report-contract`. `src/tools/findings.ts`
+This repo does **not** depend on `@arkwarden-io/report-contract`. `src/tools/findings.ts`
 declares its own `findingShape` and its own severity enum. `findings`, `evidence_export` and
 `remediate` parse Cloud responses with local zod schemas (`parseCloudResponse` in
 `src/tools/shared.ts`); `health_score` and `run_context` hand-check only the fields they read, and
@@ -151,7 +151,7 @@ counted in `excluded` (`inconclusive` and `not-code-verifiable` as `notAssessed`
 Every tool parses the Cloud body with `parseCloudResponse` before reading it, so a body of the wrong
 shape is an error, not "0 findings".
 
-**Named pair: `src/evidence/verify.ts` `canonicalize` <=> `@infraweaver-io/core/contentHash`.**
+**Named pair: `src/evidence/verify.ts` `canonicalize` <=> `@arkwarden-io/core/contentHash`.**
 The offline verifier's canonicaliser is a deliberate fork of the Cloud signer's (same reason: no
 package dependency). Drift makes every genuine bundle fail to verify. Pinned by
 `contracts/content-hash.json` — a fixture bundle, its exact canonical bytes and digest — committed

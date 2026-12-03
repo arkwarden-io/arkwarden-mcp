@@ -84,14 +84,14 @@ jobs:
         with:
           client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
           private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
-          owner: infraweaver-io
+          owner: arkwarden-io
           repositories: infraweaver-packages,infraweaver-ui
           permission-contents: read
       - name: Check out infraweaver-packages
         if: steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: infraweaver-io/infraweaver-packages
+          repository: arkwarden-io/infraweaver-packages
           token: ${{ steps.siblings.outputs.token }}
           path: .siblings/infraweaver-packages
           persist-credentials: false
@@ -99,7 +99,7 @@ jobs:
         if: steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: infraweaver-io/infraweaver-ui
+          repository: arkwarden-io/infraweaver-ui
           token: ${{ steps.siblings.outputs.token }}
           path: .siblings/infraweaver-ui
           persist-credentials: false

@@ -4,7 +4,7 @@
  *
  * stdout is the JSON-RPC channel; all diagnostics go to stderr (see logger.ts).
  * Register the server as `infraweaver` in an MCP client with:
- *   claude mcp add infraweaver -e INFRAWEAVER_API_TOKEN=iwvr_… -- npx -y infraweaver-mcp
+ *   claude mcp add infraweaver -e INFRAWEAVER_API_TOKEN=iwvr_… -- npx -y -p @arkwarden/mcp infraweaver-mcp
  *
  * Speaks the 2026-07-28 protocol revision only (`legacy: "reject"`): there is no
  * `initialize` handshake to serve, every request carries its own protocol

@@ -21,7 +21,7 @@
  * verifier. `detachedSignatureNote` below says so in the tool's own output, because
  * that failure message is the only place the auditor is looking. Engine bundles are
  * verified with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>`
- * (@infraweaver-io/attest), never here.
+ * (@arkwarden-io/attest), never here.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
