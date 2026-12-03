@@ -7,7 +7,7 @@
  * manifest is covered by the signature because the sums list its digest, so what it says about
  * the repository, the run, the commit and each file's role and size is signed too.
  *
- * These are the rules Infraweaver Cloud applies to the same bundle when it is uploaded, written
+ * These are the rules Arkwarden Cloud applies to the same bundle when it is uploaded, written
  * again here so this verifier can be run on a copy of the files with no Cloud in the way.
  * Everything in a bundle is untrusted text: names are bare names from a short allow-list, never
  * a path.
@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-const MANIFEST_SCHEMA = "infraweaver/evidence-manifest/v1";
+const MANIFEST_SCHEMA = "arkwarden/evidence-manifest/v1";
 export const MANIFEST_FILE = "manifest.json";
 export const SUMS_FILE = "SHA256SUMS";
 export const BUNDLE_FILE = "SHA256SUMS.sigstore.json";
@@ -192,7 +192,7 @@ const WORKFLOW_IDENTITY =
 /** What the caller asserts about who signed. `repository` is `owner/name`. */
 export interface ExpectedSigner {
   repository: string;
-  /** A workflow file such as `.github/workflows/infraweaver.yml`. */
+  /** A workflow file such as `.github/workflows/arkwarden.yml`. */
   workflow?: string | undefined;
   /** A full git ref such as `refs/heads/main`. */
   ref?: string | undefined;

@@ -1,15 +1,15 @@
 {
-  "note": "Cross-repo contract for the evidence bundle's detached signature block. The Cloud SIGNER is infraweaver-ui/src/domain/evidence/evidence.ts (signEvidenceBundle); the offline VERIFIER is infraweaver-mcp/src/evidence/verify.ts, which publishes publicly to npm and shares no dependency with the Cloud. Nothing builds or fails when the two drift — genuine bundles simply stop verifying, and an auditor holding a real artefact is told it is not real. That is not hypothetical: the signer shipped without public_key/fingerprint_sha256 while the verifier required both, so every Cloud-signed bundle failed to verify outright. This fixture pins the pair. The private key is TEST-ONLY, generated for this file and used nowhere else — it signs nothing real and pins no production key. Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
+  "note": "Cross-repo contract for the evidence bundle's detached signature block. The Cloud SIGNER is arkwarden-cloud/src/domain/evidence/evidence.ts (signEvidenceBundle); the offline VERIFIER is arkwarden-mcp/src/evidence/verify.ts, which publishes publicly to npm and shares no dependency with the Cloud. Nothing builds or fails when the two drift — genuine bundles simply stop verifying, and an auditor holding a real artefact is told it is not real. That is not hypothetical: the signer shipped without public_key/fingerprint_sha256 while the verifier required both, so every Cloud-signed bundle failed to verify outright. This fixture pins the pair. The private key is TEST-ONLY, generated for this file and used nowhere else — it signs nothing real and pins no production key. Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
   "private_key_pkcs8_pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAES51tuXdacudRvuJL3GrZ2oLvTYTd09QO/u8vJVqz5\n-----END PRIVATE KEY-----\n",
   "key_id": "contract-test-key",
   "signed_at": "2026-09-09T00:00:00.000Z",
-  "content_hash": "sha256:3272b2a9769da018313a46461857fa090f35a9154d89d990341958cdee07b552",
+  "content_hash": "sha256:d9587674f425e8a70470790c08601ba32d5857a7f6619654fa89925ca19058bb",
   "signature": {
     "algorithm": "ed25519",
     "key_id": "contract-test-key",
     "public_key": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEArFEgM+6LghvXO8e+sCYQs2Bq+48WAlmRjnXKKbBC3YQ=\n-----END PUBLIC KEY-----\n",
     "fingerprint_sha256": "960f696d6493afedb65e9dd66d9cd8379807d2fab98f1ae8f88e45bf7b350bdc",
-    "signature": "8sjuE2R1VxULJ+dqO+C1baOvLxX1arfVqujkQlK0aPSWyIMisJxLprKwLF/CtILWcWIH94k4NuvsSgEZuHu4DA==",
+    "signature": "En7cyDtYOn+yp2ZOG45XMBpHtoWmyIXdDZ+SYQink95PE4rU+joR+LDwKYgrTWuFnOs0PdmU8QpgjwMbfCstAQ==",
     "signed_at": "2026-09-09T00:00:00.000Z"
   },
   "rules": [

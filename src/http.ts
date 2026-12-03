@@ -5,22 +5,22 @@
  * its options from the environment, refuses an unsafe bind, and listens.
  *
  * Security posture:
- *   - Every /mcp request must carry the caller's OWN infraweaver token as the
+ *   - Every /mcp request must carry the caller's OWN Arkwarden token as the
  *     bearer, and that token is what the Cloud is asked with. The server holds no
- *     token of its own (INFRAWEAVER_API_TOKEN is ignored here, and so is the retired
- *     INFRAWEAVER_MCP_AUTH_TOKEN), so there is no shared identity to fall back on and
+ *     token of its own (ARKWARDEN_API_TOKEN is ignored here, and so is the retired
+ *     ARKWARDEN_MCP_AUTH_TOKEN), so there is no shared identity to fall back on and
  *     a request without one is refused 401.
  *   - A new token is checked against the Cloud before any body is read or any tool
  *     runs (the answer is cached briefly): one the Cloud does not accept is refused
  *     401, and while the Cloud cannot be asked the request is refused 503. An address
  *     that tries too many new tokens in a minute is refused 429. Nothing,
  *     the token-free tools included, runs for a caller the Cloud has not vouched for.
- *   - Binds 127.0.0.1 by default. Exposing it (INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0)
- *     REQUIRES an origin allow-list (INFRAWEAVER_MCP_ALLOWED_ORIGINS), so an exposed
+ *   - Binds 127.0.0.1 by default. Exposing it (ARKWARDEN_MCP_BIND_ADDRESS=0.0.0.0)
+ *     REQUIRES an origin allow-list (ARKWARDEN_MCP_ALLOWED_ORIGINS), so an exposed
  *     server names who may call it; the server refuses to boot without one.
  *   - DNS-rebinding protection (Host allow-list) is ON by default so a
  *     malicious web page can't drive a localhost server via a rebound DNS name.
- *     Off loopback, INFRAWEAVER_MCP_ALLOWED_HOSTS names the hosts clients dial.
+ *     Off loopback, ARKWARDEN_MCP_ALLOWED_HOSTS names the hosts clients dial.
  *   - CORS is OFF on loopback unless an origin allow-list is set — a local IDE
  *     doesn't need cross-origin browser access. Off loopback the list is required.
  *   - New tokens are rate-limited per network address, so a flood of made-up ones
@@ -46,7 +46,7 @@ const PORT = parsePositiveInt(process.env.PORT, 3010, "PORT");
 
 /** Interface to bind. Loopback by default; opt into 0.0.0.0 for hosting. */
 const BIND_ADDRESS =
-  process.env.INFRAWEAVER_MCP_BIND_ADDRESS?.trim() || "127.0.0.1";
+  process.env.ARKWARDEN_MCP_BIND_ADDRESS?.trim() || "127.0.0.1";
 
 function csv(raw: string | undefined): string[] {
   return (raw ?? "")
@@ -55,12 +55,12 @@ function csv(raw: string | undefined): string[] {
     .filter((s) => s.length > 0);
 }
 
-const allowedHosts = csv(process.env.INFRAWEAVER_MCP_ALLOWED_HOSTS);
-const allowedOrigins = csv(process.env.INFRAWEAVER_MCP_ALLOWED_ORIGINS);
+const allowedHosts = csv(process.env.ARKWARDEN_MCP_ALLOWED_HOSTS);
+const allowedOrigins = csv(process.env.ARKWARDEN_MCP_ALLOWED_ORIGINS);
 
 // A token configured on the server is never used here; say so rather than let an
 // operator believe it is. Only the variable NAMES are logged.
-for (const name of ["INFRAWEAVER_API_TOKEN", "INFRAWEAVER_MCP_AUTH_TOKEN"]) {
+for (const name of ["ARKWARDEN_API_TOKEN", "ARKWARDEN_MCP_AUTH_TOKEN"]) {
   if (process.env[name]?.trim()) {
     logger.warn(`${name} is ignored by the HTTP transport: each client sends its own token`);
   }
@@ -69,7 +69,7 @@ for (const name of ["INFRAWEAVER_API_TOKEN", "INFRAWEAVER_MCP_AUTH_TOKEN"]) {
 // Fail fast rather than silently exposing the server to the network.
 try {
   assertBindIsSafe(BIND_ADDRESS, allowedOrigins);
-  assertTrustedProxyHopsSet(BIND_ADDRESS, process.env.INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS);
+  assertTrustedProxyHopsSet(BIND_ADDRESS, process.env.ARKWARDEN_MCP_TRUSTED_PROXY_HOPS);
 } catch (err) {
   logger.error("unsafe HTTP transport configuration", {
     error: err instanceof Error ? err.message : String(err),
@@ -77,28 +77,28 @@ try {
   process.exit(1);
 }
 const MAX_INFLIGHT = parsePositiveInt(
-  process.env.INFRAWEAVER_MCP_MAX_INFLIGHT,
+  process.env.ARKWARDEN_MCP_MAX_INFLIGHT,
   64,
-  "INFRAWEAVER_MCP_MAX_INFLIGHT",
+  "ARKWARDEN_MCP_MAX_INFLIGHT",
 );
 // One token's share of those slots (default a quarter, at least one).
 const MAX_INFLIGHT_PER_CLIENT = parsePositiveInt(
-  process.env.INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT,
+  process.env.ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT,
   Math.max(1, Math.ceil(MAX_INFLIGHT / 4)),
-  "INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT",
+  "ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT",
 );
 
 // New tokens one address may put to the Cloud in a minute (cached answers are free).
 const MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE = parsePositiveInt(
-  process.env.INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE,
+  process.env.ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE,
   30,
-  "INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE",
+  "ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE",
 );
 
 // Reverse proxies in front of this server: 0 reads no forwarded header. Off loopback the
 // setting was required above, so a hosted deployment never defaults into one shared bucket.
 const TRUSTED_PROXY_HOPS = bootOrExit("invalid HTTP transport configuration", () =>
-  parseTrustedProxyHops(process.env.INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS),
+  parseTrustedProxyHops(process.env.ARKWARDEN_MCP_TRUSTED_PROXY_HOPS),
 );
 
 const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
@@ -119,14 +119,14 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     url: `http://${BIND_ADDRESS}:${PORT}/mcp`,
     bind: BIND_ADDRESS,
     protocol: "2026-07-28",
-    auth: "each client's own infraweaver token as the bearer",
+    auth: "each client's own Arkwarden token as the bearer",
     apiUrl: config.apiUrl,
     allowedHosts:
       allowedHosts.length > 0
         ? allowedHosts
         : isLoopbackBind(BIND_ADDRESS)
           ? "loopback defaults"
-          : "none (no Host validation; set INFRAWEAVER_MCP_ALLOWED_HOSTS)",
+          : "none (no Host validation; set ARKWARDEN_MCP_ALLOWED_HOSTS)",
     cors: allowedOrigins.length > 0 ? allowedOrigins : "disabled",
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),

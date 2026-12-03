@@ -1,16 +1,16 @@
 /**
- * Thin, typed client over the infraweaver Cloud Action-backend API.
+ * Thin, typed client over the Arkwarden Cloud Action-backend API.
  *
  * Only the READ endpoints an IDE agent needs are exposed here — this client is
  * deliberately incapable of the write/ingest routes (report, learnings, tokens).
  * Every call is timeout-bounded (AbortController) and maps non-2xx into a
- * `infraweaverApiError` with an actionable message.
+ * `arkwardenApiError` with an actionable message.
  */
 
 import { createHash } from "node:crypto";
 import type { Config } from "../config.js";
 import { SERVER_VERSION } from "../version.js";
-import { describeApiFailure, infraweaverApiError } from "./errors.js";
+import { describeApiFailure, arkwardenApiError } from "./errors.js";
 
 interface RequestOptions {
   /** Absolute path beginning with `/api/…`. */
@@ -83,7 +83,7 @@ async function readCapped(response: Response, maxBytes: number): Promise<string 
   return text + decoder.decode();
 }
 
-export class infraweaverClient {
+export class arkwardenClient {
   constructor(private readonly config: Config) {}
 
   get apiUrl(): string {
@@ -156,11 +156,11 @@ export class infraweaverClient {
   private async send(options: RequestOptions): Promise<RequestResult> {
     const authenticated = options.authenticated ?? true;
     if (authenticated && !this.config.apiToken) {
-      throw new infraweaverApiError(
+      throw new arkwardenApiError(
         401,
         this.config.hosted
-          ? "No token reached infraweaver Cloud. Send your own iwvr_… token (Dashboard → Settings → Tokens) as the bearer in the Authorization header."
-          : "No INFRAWEAVER_API_TOKEN configured. Paste an iwvr_… org token from Dashboard → Settings → Tokens into the server's environment.",
+          ? "No token reached Arkwarden Cloud. Send your own akw_… token (Dashboard → Settings → Tokens) as the bearer in the Authorization header."
+          : "No ARKWARDEN_API_TOKEN configured. Paste an akw_… org token from Dashboard → Settings → Tokens into the server's environment.",
         "missing_token",
       );
     }
@@ -172,7 +172,7 @@ export class infraweaverClient {
 
     const method = options.method ?? "GET";
     const headers: Record<string, string> = {
-      "user-agent": `infraweaver-mcp/${SERVER_VERSION}`,
+      "user-agent": `arkwarden-mcp/${SERVER_VERSION}`,
       accept:
         options.accept === "text"
           ? "image/svg+xml, text/plain"
@@ -208,9 +208,9 @@ export class infraweaverClient {
       if (response.status >= 300 && response.status < 400) {
         // The body is never read; release the connection instead of holding it.
         await response.body?.cancel().catch(() => undefined);
-        throw new infraweaverApiError(
+        throw new arkwardenApiError(
           502,
-          `infraweaver Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check INFRAWEAVER_API_URL: it should be the final address, not one that redirects.`,
+          `Arkwarden Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check ARKWARDEN_API_URL: it should be the final address, not one that redirects.`,
           "redirect",
         );
       }
@@ -227,9 +227,9 @@ export class infraweaverClient {
 
       const text = await readCapped(response, MAX_RESPONSE_BYTES);
       if (text === null) {
-        throw new infraweaverApiError(
+        throw new arkwardenApiError(
           502,
-          `infraweaver Cloud's response for ${options.path} is larger than ${MAX_RESPONSE_BYTES / (1024 * 1024)} MB and was not read.`,
+          `Arkwarden Cloud's response for ${options.path} is larger than ${MAX_RESPONSE_BYTES / (1024 * 1024)} MB and was not read.`,
           "too_large",
         );
       }
@@ -240,25 +240,25 @@ export class infraweaverClient {
       try {
         return { notModified: false, body: JSON.parse(text), etag, bytes };
       } catch {
-        throw new infraweaverApiError(
+        throw new arkwardenApiError(
           502,
-          `infraweaver Cloud returned a non-JSON body for ${options.path}.`,
+          `Arkwarden Cloud returned a non-JSON body for ${options.path}.`,
           "bad_json",
         );
       }
     } catch (error) {
-      // A infraweaverApiError (e.g. a 4xx we already mapped) passes through as-is.
-      if (error instanceof infraweaverApiError) throw error;
+      // A arkwardenApiError (e.g. a 4xx we already mapped) passes through as-is.
+      if (error instanceof arkwardenApiError) throw error;
       if (error instanceof Error && error.name === "AbortError") {
-        throw new infraweaverApiError(
+        throw new arkwardenApiError(
           504,
-          `Request to infraweaver Cloud timed out after ${this.config.timeoutMs}ms (${url}).`,
+          `Request to Arkwarden Cloud timed out after ${this.config.timeoutMs}ms (${url}).`,
           "timeout",
         );
       }
-      throw new infraweaverApiError(
+      throw new arkwardenApiError(
         502,
-        `Could not reach infraweaver Cloud at ${this.config.apiUrl}. Check INFRAWEAVER_API_URL and connectivity. (${
+        `Could not reach Arkwarden Cloud at ${this.config.apiUrl}. Check ARKWARDEN_API_URL and connectivity. (${
           error instanceof Error ? error.message : String(error)
         })`,
         "network",
@@ -290,7 +290,7 @@ function assertConfined(url: string, apiUrl: string): void {
   const base = new URL(apiUrl).pathname.replace(/\/+$/, "");
   const resolved = new URL(url);
   if (resolved.origin !== new URL(apiUrl).origin || !resolved.pathname.startsWith(`${base}/api/`)) {
-    throw new infraweaverApiError(
+    throw new arkwardenApiError(
       400,
       "The request path resolved outside the Cloud's /api/ routes and was not sent.",
       "path_escape",

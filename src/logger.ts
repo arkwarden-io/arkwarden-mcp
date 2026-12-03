@@ -10,7 +10,7 @@
 type Level = "debug" | "info" | "warn" | "error";
 
 // The full ladder: these names are also the accepted values of
-// INFRAWEAVER_MCP_LOG_LEVEL. `warn` is what a refused request logs at (a 2025-era
+// ARKWARDEN_MCP_LOG_LEVEL. `warn` is what a refused request logs at (a 2025-era
 // client, a stray GET — the caller's fault, answered with a JSON-RPC error), and
 // it is how `scripts/smoke.mjs` silences the startup lines without hiding a real
 // failure.
@@ -22,7 +22,7 @@ const LEVEL_ORDER: Record<Level, number> = {
 };
 
 function threshold(): number {
-  const raw = process.env.INFRAWEAVER_MCP_LOG_LEVEL?.toLowerCase();
+  const raw = process.env.ARKWARDEN_MCP_LOG_LEVEL?.toLowerCase();
   if (raw && raw in LEVEL_ORDER) return LEVEL_ORDER[raw as Level];
   return LEVEL_ORDER.info;
 }
@@ -37,7 +37,7 @@ function emit(
     meta && Object.keys(meta).length > 0
       ? `${level.toUpperCase()} ${message} ${safeJson(meta)}`
       : `${level.toUpperCase()} ${message}`;
-  process.stderr.write(`[infraweaver-mcp] ${line}\n`);
+  process.stderr.write(`[arkwarden-mcp] ${line}\n`);
 }
 
 function safeJson(value: unknown): string {

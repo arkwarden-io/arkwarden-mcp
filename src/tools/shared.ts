@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { infraweaverApiError } from "../api/errors.js";
+import { arkwardenApiError } from "../api/errors.js";
 import { logger } from "../logger.js";
 
 /**
@@ -47,7 +47,7 @@ export interface ToolResult {
 
 /**
  * Parse a Cloud response with a local schema. A body of the wrong shape (a proxy,
- * a mis-set INFRAWEAVER_API_URL, an API change) must surface as an error: every
+ * a mis-set ARKWARDEN_API_URL, an API change) must surface as an error: every
  * tool reads its fields with defaults, so unparsed it would read as "0 findings"
  * or "0 controls", a clean result for a repo nobody looked at.
  */
@@ -60,9 +60,9 @@ export function parseCloudResponse<S extends z.ZodType>(
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
   const where = issue?.path.length ? ` at ${issue.path.join(".")}` : "";
-  throw new infraweaverApiError(
+  throw new arkwardenApiError(
     502,
-    `infraweaver Cloud returned an unrecognised ${what} response${where}. The result is unknown, not clean: check INFRAWEAVER_API_URL and retry.`,
+    `Arkwarden Cloud returned an unrecognised ${what} response${where}. The result is unknown, not clean: check ARKWARDEN_API_URL and retry.`,
   );
 }
 
@@ -80,7 +80,7 @@ export function fail(message: string): ToolResult {
 }
 
 /**
- * Wrap a handler so a thrown `infraweaverApiError` becomes a clean message and any
+ * Wrap a handler so a thrown `arkwardenApiError` becomes a clean message and any
  * other throw is logged and reported generically (no stack leak to the client).
  */
 export function guard<Args>(
@@ -108,7 +108,7 @@ export function guard<Args>(
       done(result.isError ? "error" : "ok");
       return result;
     } catch (error) {
-      if (error instanceof infraweaverApiError) {
+      if (error instanceof arkwardenApiError) {
         done(`error ${error.status}`);
         return fail(error.message);
       }

@@ -19,8 +19,8 @@
         "zod": "^4.6.5"
       },
       "bin": {
-        "infraweaver-mcp": "dist/stdio.js",
-        "infraweaver-mcp-http": "dist/http.js"
+        "arkwarden-mcp": "dist/stdio.js",
+        "arkwarden-mcp-http": "dist/http.js"
       },
       "devDependencies": {
         "@biomejs/biome": "^2.6.9",

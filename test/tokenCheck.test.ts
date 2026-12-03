@@ -42,8 +42,8 @@ const configFor = (apiUrl: string, timeoutMs = 2000) => ({
 /** What the Cloud's `GET /api/v1/whoami` answers for a real token. */
 const WHOAMI = { org_id: "org-1", scopes: ["read"], kind: "org_token" };
 
-const GOOD = "iwvr_good_0123456789abcdef";
-const BAD = "iwvr_bad_0123456789abcdef";
+const GOOD = "akw_good_0123456789abcdef";
+const BAD = "akw_bad_0123456789abcdef";
 
 describe("createTokenVerifier", () => {
   it("asks the whoami route, with the caller's token as the bearer", async () => {
@@ -159,19 +159,19 @@ describe("createTokenVerifier", () => {
   it("bounds each table, so a flood of made-up tokens costs memory for no more than maxEntries of them", async () => {
     const c = await cloud((auth) => (auth?.includes("good") ? { status: 200 } : { status: 401 }));
     const verifier = createTokenVerifier({ config: configFor(c.url), maxEntries: 3 });
-    assert.equal(await verifier.verify("iwvr_good_aaaaaaaaaa"), "valid");
+    assert.equal(await verifier.verify("akw_good_aaaaaaaaaa"), "valid");
     for (let i = 0; i < 50; i += 1) {
-      assert.equal(await verifier.verify(`iwvr_fake_${String(i).padStart(10, "0")}`), "rejected");
+      assert.equal(await verifier.verify(`akw_fake_${String(i).padStart(10, "0")}`), "rejected");
     }
     const before = c.seen.length;
     // The earned yes survived the flood: it sits in its own table.
-    assert.equal(await verifier.verify("iwvr_good_aaaaaaaaaa"), "valid");
+    assert.equal(await verifier.verify("akw_good_aaaaaaaaaa"), "valid");
     assert.equal(c.seen.length, before, "no new Cloud call for a token that was already vouched for");
     // The oldest refusals were let go, so asking again asks the Cloud again.
-    await verifier.verify("iwvr_fake_0000000000");
+    await verifier.verify("akw_fake_0000000000");
     assert.equal(c.seen.length, before + 1);
     // The newest refusals are still held.
-    await verifier.verify("iwvr_fake_0000000049");
+    await verifier.verify("akw_fake_0000000049");
     assert.equal(c.seen.length, before + 1);
   });
 
@@ -187,19 +187,19 @@ describe("createTokenVerifier", () => {
     const c = await cloud(() => ({ status: 401, delayMs: 100 }));
     const verifier = createTokenVerifier({ config: configFor(c.url), maxConcurrentChecks: 2 });
     const answers = await Promise.all(
-      ["iwvr_one_00000000", "iwvr_two_00000000", "iwvr_three_000000", "iwvr_four_0000000"].map((t) =>
+      ["akw_one_00000000", "akw_two_00000000", "akw_three_000000", "akw_four_0000000"].map((t) =>
         verifier.verify(t),
       ),
     );
     assert.deepEqual(answers, ["rejected", "rejected", "busy", "busy"]);
     assert.equal(c.seen.length, 2);
     // Nothing was left held: a later check goes through.
-    assert.equal(await verifier.verify("iwvr_three_000000"), "rejected");
+    assert.equal(await verifier.verify("akw_three_000000"), "rejected");
   });
 });
 
 describe("one address's share of the Cloud checks", () => {
-  const fake = (i: number) => `iwvr_fake_${String(i).padStart(10, "0")}`;
+  const fake = (i: number) => `akw_fake_${String(i).padStart(10, "0")}`;
   const answerByToken = (auth: string | undefined) =>
     auth?.includes("good") ? { status: 200, delayMs: 100 } : { status: 401, delayMs: 100 };
 
@@ -207,7 +207,7 @@ describe("one address's share of the Cloud checks", () => {
     const c = await cloud(answerByToken);
     const verifier = createTokenVerifier({ config: configFor(c.url), maxConcurrentChecks: 8 });
     const flood = Array.from({ length: 20 }, (_, i) => verifier.verify(fake(i), "203.0.113.7"));
-    const real = verifier.verify("iwvr_good_aaaaaaaaaa", "198.51.100.9");
+    const real = verifier.verify("akw_good_aaaaaaaaaa", "198.51.100.9");
     const answers = await Promise.all(flood);
     assert.equal(await real, "valid", "the other address's token was not turned away");
     // A quarter of the eight slots: two checks went to the Cloud, the rest were told to wait.
@@ -225,7 +225,7 @@ describe("one address's share of the Cloud checks", () => {
       maxConcurrentChecksPerAddress: 8,
     });
     const flood = Array.from({ length: 8 }, (_, i) => verifier.verify(fake(i), "203.0.113.7"));
-    assert.equal(await verifier.verify("iwvr_good_aaaaaaaaaa", "198.51.100.9"), "busy");
+    assert.equal(await verifier.verify("akw_good_aaaaaaaaaa", "198.51.100.9"), "busy");
     await Promise.all(flood);
   });
 

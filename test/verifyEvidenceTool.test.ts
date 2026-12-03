@@ -30,26 +30,26 @@ function setup(): { run: Handler; description: string | undefined } {
   let description: string | undefined;
   const server = {
     registerTool: (name: string, cfg: { description?: string }, h: Handler) => {
-      assert.equal(name, "infraweaver_verify_evidence");
+      assert.equal(name, "arkwarden_verify_evidence");
       description = cfg.description;
       run = h;
     },
   } as unknown as McpServer;
   registerVerifyEvidence(server);
-  assert.ok(run, "infraweaver_verify_evidence must still register");
+  assert.ok(run, "arkwarden_verify_evidence must still register");
   return { run, description };
 }
 
 /** An engine-produced bundle: signature METADATA only, no content_hash. */
 const engineBundle = {
-  schema: "infraweaver.evidence/v1",
+  schema: "arkwarden.evidence/v1",
   org: "acme",
   signature: {
     algorithm: "ed25519",
     public_key:
       "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----\n",
     fingerprint_sha256: "0".repeat(64),
-    detached_signature: "infraweaver-evidence.json.sig",
+    detached_signature: "arkwarden-evidence.json.sig",
   },
 };
 
@@ -58,11 +58,11 @@ test("an engine-shaped bundle is flagged as possibly the wrong verifier, not as 
   const text = result.content[0]?.text ?? "";
 
   assert.match(text, /POSSIBLY THE WRONG VERIFIER/);
-  assert.match(text, /may be an infraweaver ENGINE bundle/);
+  assert.match(text, /may be an Arkwarden ENGINE bundle/);
   assert.match(text, /detached/i);
   // Name the sibling file the auditor actually has on disk, and the tool that reads it.
-  assert.match(text, /infraweaver-evidence\.json\.sig/);
-  assert.match(text, /infraweaver verify-evidence/);
+  assert.match(text, /arkwarden-evidence\.json\.sig/);
+  assert.match(text, /arkwarden verify-evidence/);
   // The note is guidance only — the verdict itself is untouched.
   assert.equal(result.structuredContent?.verified, false);
 });
@@ -70,7 +70,7 @@ test("an engine-shaped bundle is flagged as possibly the wrong verifier, not as 
 test("a Cloud-shaped bundle gets no scheme note", async () => {
   const { run } = setup();
   const cloudish = {
-    schema: "infraweaver.evidence/v1",
+    schema: "arkwarden.evidence/v1",
     org: "acme",
     content_hash: "sha256:deadbeef",
     signature: {
@@ -96,7 +96,7 @@ test("the tool description warns before the call that engine bundles are out of 
   const { description } = setup();
   assert.ok(description, "the tool must carry a description");
   assert.match(description, /ENGINE/);
-  assert.match(description, /infraweaver verify-evidence/);
+  assert.match(description, /arkwarden verify-evidence/);
 });
 
 test("the engine note quotes the attacker-controlled file name bounded and inert", async () => {
@@ -119,11 +119,11 @@ test("the engine note quotes the attacker-controlled file name bounded and inert
 /* -------------------------------------------------------------------------- *
  * Pin sources. `expectedFingerprint` arrives in the same call as the bundle, so
  * whoever chose the bundle can choose it too: a key that matches ONLY it is
- * "the key the caller named", never infraweaver provenance.
+ * "the key the caller named", never Arkwarden provenance.
  * -------------------------------------------------------------------------- */
 
 function signedBundle(): { bundle: Record<string, unknown>; fingerprint: string } {
-  const body = { schema: "infraweaver.evidence/v1", org: "acme" };
+  const body = { schema: "arkwarden.evidence/v1", org: "acme" };
   const contentHash = `sha256:${createHash("sha256").update(canonicalize(body)).digest("hex")}`;
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const fingerprint = createHash("sha256")
@@ -152,9 +152,9 @@ test("a key matching ONLY the caller's expectedFingerprint is not reported as AU
   const text = result.content[0]?.text ?? "";
 
   assert.doesNotMatch(text, /AUTHENTIC/);
-  assert.doesNotMatch(text, /pinned infraweaver key/);
+  assert.doesNotMatch(text, /pinned Arkwarden key/);
   assert.match(text, /matches the expectedFingerprint the caller supplied/);
-  assert.match(text, /NOT a published infraweaver pin/);
+  assert.match(text, /NOT a published Arkwarden pin/);
   assert.equal(result.structuredContent?.pinSource, "caller");
   assert.equal(result.structuredContent?.provenanceConfirmed, false);
   assert.equal(result.structuredContent?.verified, false);
@@ -165,11 +165,11 @@ test("a key matching ONLY the caller's expectedFingerprint is not reported as AU
 
 test("a key matching an operator (env) pin is AUTHENTIC, and says which pin matched", async (t) => {
   const { bundle, fingerprint } = signedBundle();
-  const previous = process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS;
-  process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS = fingerprint;
+  const previous = process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+  process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = fingerprint;
   t.after(() => {
-    if (previous === undefined) delete process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS;
-    else process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS = previous;
+    if (previous === undefined) delete process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+    else process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = previous;
   });
 
   // The caller naming the same key too does not demote an operator pin.
@@ -209,11 +209,11 @@ test("labels key_id and signed_at as unsigned metadata without echoing them", as
 
 test("rewriting key_id and signed_at changes neither integrity nor provenance", async (t) => {
   const { bundle, fingerprint } = signedBundle();
-  const previous = process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS;
-  process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS = fingerprint;
+  const previous = process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+  process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = fingerprint;
   t.after(() => {
-    if (previous === undefined) delete process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS;
-    else process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS = previous;
+    if (previous === undefined) delete process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+    else process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = previous;
   });
 
   const before = (await setup().run({ bundle })).structuredContent;

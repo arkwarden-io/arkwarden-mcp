@@ -5,5 +5,5 @@
  * `extra-files` entry in release-please-config.json — the annotation on the
  * constant below is what it rewrites.
  */
-export const SERVER_NAME = "infraweaver-mcp";
+export const SERVER_NAME = "arkwarden-mcp";
 export const SERVER_VERSION = "0.2.0"; // x-release-please-version

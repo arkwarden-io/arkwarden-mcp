@@ -20,9 +20,9 @@ test("bootOrExit returns the step's value", () => {
   );
 });
 
-test("bootOrExit turns a bad INFRAWEAVER_API_URL into exit 1, not an uncaught exception", () => {
+test("bootOrExit turns a bad ARKWARDEN_API_URL into exit 1, not an uncaught exception", () => {
   assert.throws(
-    () => bootOrExit("invalid configuration", () => loadConfig({ INFRAWEAVER_API_URL: "nope" }), exit),
+    () => bootOrExit("invalid configuration", () => loadConfig({ ARKWARDEN_API_URL: "nope" }), exit),
     (e: unknown) => e instanceof Exited && e.code === 1,
   );
 });

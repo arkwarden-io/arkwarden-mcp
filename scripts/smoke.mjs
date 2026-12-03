@@ -9,8 +9,8 @@ const transport = new StdioClientTransport({
   // Write tools pinned off: the default, whatever the caller's environment holds.
   env: {
     ...process.env,
-    INFRAWEAVER_MCP_LOG_LEVEL: "warn",
-    INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS: "0",
+    ARKWARDEN_MCP_LOG_LEVEL: "warn",
+    ARKWARDEN_MCP_ENABLE_WRITE_TOOLS: "0",
   },
 });
 
@@ -32,7 +32,7 @@ console.log(
 );
 if (tools.length !== 8)
   throw new Error(`expected 8 tools, got ${tools.length}`);
-if (tools.some((t) => t.name === "infraweaver_remediate"))
+if (tools.some((t) => t.name === "arkwarden_remediate"))
   throw new Error("the write tool must not be listed by default");
 
 // Unsigned bundle → should verify (hash-only intact) offline.
@@ -44,7 +44,7 @@ const { computeContentHash } = await import("../dist/evidence/verify.js");
 bundle.content_hash = computeContentHash(bundle);
 
 const res = await client.callTool({
-  name: "infraweaver_verify_evidence",
+  name: "arkwarden_verify_evidence",
   arguments: { bundle },
 });
 console.log("verify text:", res.content[0].text);
@@ -55,7 +55,7 @@ if (res.structuredContent?.provenanceConfirmed !== null)
 
 // A tool needing a token but with none set → graceful isError, not a crash.
 const noTok = await client.callTool({
-  name: "infraweaver_findings",
+  name: "arkwarden_findings",
   arguments: { owner: "acme", repo: "x" },
 });
 console.log(

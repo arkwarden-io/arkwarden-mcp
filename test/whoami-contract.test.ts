@@ -2,7 +2,7 @@
  * Whoami contract: `GET /api/v1/whoami`, the route the hosted transport asks "is this
  * bearer valid?" (`src/tokenCheck.ts`).
  *
- * The Cloud (`infraweaver-ui/src/app/api/v1/whoami/route.ts`, answering with
+ * The Cloud (`arkwarden-cloud/src/app/api/v1/whoami/route.ts`, answering with
  * `whoami()` from `src/application/api/auth-core.ts`) and this server share no
  * dependency, so nothing builds or fails when they drift. A drift is not quiet here:
  * if the Cloud renamed a field or added a credential kind this check does not know,
@@ -19,7 +19,7 @@ import { siblingMissing } from "./siblings.ts";
 
 const FIX =
   "Either src/tokenCheck.ts (isWhoamiAnswer, WHOAMI_KINDS) or the Cloud's " +
-  "infraweaver-ui/src/app/api/v1/whoami/route.ts and src/application/api/auth-core.ts changed " +
+  "arkwarden-cloud/src/app/api/v1/whoami/route.ts and src/application/api/auth-core.ts changed " +
   "without the other. The Cloud is authoritative: reconcile this server to it, because a " +
   "drift makes the hosted transport refuse every token with a 503.";
 
@@ -34,7 +34,7 @@ const ANSWERS = [
 /** The sibling's source, comments and blank space aside, or null when it is not checked out. */
 function sibling(path: string): string | null {
   try {
-    return readFileSync(new URL(`../../infraweaver-ui/${path}`, import.meta.url), "utf8")
+    return readFileSync(new URL(`../../arkwarden-cloud/${path}`, import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
   } catch {
@@ -57,7 +57,7 @@ test("accepts one answer of every kind the Cloud names, and nothing without all 
 
 test("the Cloud serves whoami with authentication, no scope and a per-organisation limit", (t) => {
   const route = sibling("src/app/api/v1/whoami/route.ts");
-  if (route === null) return siblingMissing(t, "infraweaver-ui is not checked out beside this repo");
+  if (route === null) return siblingMissing(t, "arkwarden-cloud is not checked out beside this repo");
   assert.match(route, /export const GET = withAuth\(/, FIX);
   // A scope here would turn a real, narrowly scoped token into a 403, which this server
   // reads as "could not be asked".
@@ -72,7 +72,7 @@ test("the Cloud serves whoami with authentication, no scope and a per-organisati
 
 test("the Cloud's answer has the fields and the kinds this server reads", (t) => {
   const core = sibling("src/application/api/auth-core.ts");
-  if (core === null) return siblingMissing(t, "infraweaver-ui is not checked out beside this repo");
+  if (core === null) return siblingMissing(t, "arkwarden-cloud is not checked out beside this repo");
   const kinds = /export type RunCredentialKind\s*=\s*([^;]+);/.exec(core)?.[1];
   assert.ok(kinds, `RunCredentialKind is not declared as a union of strings. ${FIX}`);
   assert.deepEqual(

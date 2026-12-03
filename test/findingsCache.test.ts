@@ -1,5 +1,5 @@
 /**
- * `infraweaver_findings` used to download and parse the whole BOM on every call.
+ * `arkwarden_findings` used to download and parse the whole BOM on every call.
  * It now keeps the normalized result per Cloud + token + repository, serves it for a
  * short time, and revalidates it with the Cloud's ETag when there is one. These
  * tests pin the three things that make that safe: the bounds hold, a changed BOM is
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { BoundedCache } from "../src/api/cache.ts";
-import { infraweaverClient } from "../src/api/client.ts";
+import { arkwardenClient } from "../src/api/client.ts";
 import { type NormalizedFindings, registerFindings } from "../src/tools/findings.ts";
 
 describe("BoundedCache", () => {
@@ -93,11 +93,11 @@ function bom(...ruleIds: string[]) {
   return {
     bomFormat: "CycloneDX",
     vulnerabilities: ruleIds.map((id) => ({
-      "bom-ref": `infraweaver:finding:${id}`,
+      "bom-ref": `arkwarden:finding:${id}`,
       id,
       ratings: [{ severity: "high" }],
       analysis: { state: "in_triage" },
-      properties: [{ name: "infraweaver:assessability", value: "fail" }],
+      properties: [{ name: "arkwarden:assessability", value: "fail" }],
     })),
   };
 }
@@ -123,7 +123,7 @@ function harness(
       calls.push(options);
       return respond(options);
     },
-  } as unknown as infraweaverClient;
+  } as unknown as arkwardenClient;
   let handler: Handler | undefined;
   const server = {
     registerTool: (_name: string, _cfg: unknown, h: Handler) => {
@@ -136,7 +136,7 @@ function harness(
     advance: (ms: number) => (t += ms),
     cache,
     register: (otherScope: string) => {
-      const other = { ...client, cacheScope: otherScope, getJsonConditional: client.getJsonConditional } as infraweaverClient;
+      const other = { ...client, cacheScope: otherScope, getJsonConditional: client.getJsonConditional } as arkwardenClient;
       let h2: Handler | undefined;
       registerFindings(
         { registerTool: (_n: string, _c: unknown, h: Handler) => (h2 = h) } as unknown as McpServer,
@@ -152,7 +152,7 @@ function harness(
 
 const fresh = (body: unknown, etag: string | null) => ({ notModified: false, body, etag, bytes: 100 });
 
-describe("infraweaver_findings caching", () => {
+describe("arkwarden_findings caching", () => {
   it("serves a second call inside the TTL without asking the Cloud", async () => {
     const h = harness(() => fresh(bom("r1"), '"v1"'));
     await h.call();
@@ -223,16 +223,16 @@ describe("infraweaver_findings caching", () => {
   });
 });
 
-describe("infraweaverClient.getJsonConditional", () => {
+describe("arkwardenClient.getJsonConditional", () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {
     globalThis.fetch = realFetch;
   });
 
   function client() {
-    return new infraweaverClient({
+    return new arkwardenClient({
       apiUrl: "https://cloud.example",
-      apiToken: "iwvr_test-token",
+      apiToken: "akw_test-token",
       timeoutMs: 500,
     } as never);
   }
@@ -268,15 +268,15 @@ describe("infraweaverClient.getJsonConditional", () => {
   it("names the Cloud and token without exposing the token", () => {
     const scope = client().cacheScope;
     assert.match(scope, /^[0-9a-f]{32}$/);
-    assert.ok(!scope.includes("iwvr_"));
+    assert.ok(!scope.includes("akw_"));
   });
 
   it("gives each token, and each Cloud, its own scope — the findings cache key is built from it", () => {
     const scopeOf = (apiUrl: string, apiToken: string) =>
-      new infraweaverClient({ apiUrl, apiToken, timeoutMs: 500 } as never).cacheScope;
-    const a = scopeOf("https://cloud.example", "iwvr_clientA_0123456789abcdef");
-    assert.equal(a, scopeOf("https://cloud.example", "iwvr_clientA_0123456789abcdef"));
-    assert.notEqual(a, scopeOf("https://cloud.example", "iwvr_clientB_fedcba9876543210"));
-    assert.notEqual(a, scopeOf("https://other.example", "iwvr_clientA_0123456789abcdef"));
+      new arkwardenClient({ apiUrl, apiToken, timeoutMs: 500 } as never).cacheScope;
+    const a = scopeOf("https://cloud.example", "akw_clientA_0123456789abcdef");
+    assert.equal(a, scopeOf("https://cloud.example", "akw_clientA_0123456789abcdef"));
+    assert.notEqual(a, scopeOf("https://cloud.example", "akw_clientB_fedcba9876543210"));
+    assert.notEqual(a, scopeOf("https://other.example", "akw_clientA_0123456789abcdef"));
   });
 });

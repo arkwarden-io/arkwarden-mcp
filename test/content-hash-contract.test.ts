@@ -29,7 +29,7 @@ const contract = JSON.parse(own) as ContentHashContract;
 
 const FIX =
   "Either src/evidence/verify.ts canonicalize or contracts/content-hash.json changed without " +
-  "the other. The signer (infraweaver-packages/packages/core/src/contentHash.ts) is " +
+  "the other. The signer (arkwarden-packages/packages/core/src/contentHash.ts) is " +
   "authoritative — reconcile this verifier to it and regenerate the fixture from the package.";
 
 test("canonicalises the fixture body to exactly the fixture bytes", () => {
@@ -48,18 +48,18 @@ test("digests the fixture bundle to exactly the fixture content_hash", () => {
 });
 
 test("matches the sibling repo's copy byte-for-byte", (t) => {
-  // Skips when ../infraweaver-packages isn't checked out (CI, and any consumer
+  // Skips when ../arkwarden-packages isn't checked out (CI, and any consumer
   // who cloned only this repo) — the same honest-limit pattern the severity
   // contract uses.
   const siblingUrl = new URL(
-    "../../infraweaver-packages/contracts/content-hash.json",
+    "../../arkwarden-packages/contracts/content-hash.json",
     import.meta.url,
   );
   let sibling: string;
   try {
     sibling = readFileSync(siblingUrl, "utf8");
   } catch {
-    return siblingMissing(t, "infraweaver-packages is not checked out beside this repo");
+    return siblingMissing(t, "arkwarden-packages is not checked out beside this repo");
   }
   assert.equal(sibling, own);
 });

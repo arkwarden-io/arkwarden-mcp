@@ -2,8 +2,8 @@
  * Pure helpers for the Streamable HTTP transport's access control. Kept out of
  * http.ts (which boots a listener on import) so they can be unit-tested.
  *
- * The hosted /mcp endpoint forwards each caller's own infraweaver token (sent as
- * the bearer) to infraweaver Cloud; it holds no token of its own, so a caller
+ * The hosted /mcp endpoint forwards each caller's own Arkwarden token (sent as
+ * the bearer) to Arkwarden Cloud; it holds no token of its own, so a caller
  * without one is refused and there is nothing for an exposed port to lend out. A
  * non-loopback bind still REQUIRES an origin allow-list.
  */
@@ -53,7 +53,7 @@ export function allowedHostname(entry: string): string {
  * otherwise.
  *
  * There is no token to require here: every /mcp request must carry the caller's own
- * infraweaver token, which is what the Cloud is then asked with, so the endpoint is
+ * Arkwarden token, which is what the Cloud is then asked with, so the endpoint is
  * never a proxy under a token of the server's.
  */
 export function assertBindIsSafe(
@@ -63,8 +63,8 @@ export function assertBindIsSafe(
   if (isLoopbackBind(bindAddress)) return;
   if (allowedOrigins.length === 0) {
     throw new Error(
-      `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
-        "INFRAWEAVER_MCP_ALLOWED_ORIGINS is unset. Name the browser origins allowed to call /mcp " +
+      `Refusing to start: ARKWARDEN_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
+        "ARKWARDEN_MCP_ALLOWED_ORIGINS is unset. Name the browser origins allowed to call /mcp " +
         "(comma-separated, e.g. https://ide.example.com), or bind 127.0.0.1.",
     );
   }
@@ -72,7 +72,7 @@ export function assertBindIsSafe(
 
 /**
  * Off loopback the server must be told how many reverse proxies are in front of it, in
- * `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS`, even when the answer is 0. Unset, the per-address
+ * `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS`, even when the answer is 0. Unset, the per-address
  * limits count the connection's own address, and behind a platform proxy or load balancer
  * that is the proxy's: every caller shares one bucket (30 new token checks a minute and a
  * quarter of the check slots for the whole deployment), so one anonymous client posting
@@ -86,23 +86,23 @@ export function assertTrustedProxyHopsSet(
   if (isLoopbackBind(bindAddress)) return;
   if ((rawHops?.trim() ?? "") !== "") return;
   throw new Error(
-    `Refusing to start: INFRAWEAVER_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
-      "INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS is unset. Set it to the number of reverse proxies in " +
+    `Refusing to start: ARKWARDEN_MCP_BIND_ADDRESS="${bindAddress}" is not loopback but ` +
+      "ARKWARDEN_MCP_TRUSTED_PROXY_HOPS is unset. Set it to the number of reverse proxies in " +
       "front of this server (1 behind a single platform proxy such as Railway), or to 0 if clients " +
       "connect directly. Left out, every caller behind a proxy would share one rate-limit bucket.",
   );
 }
 
 /**
- * What an infraweaver token looks like: the `iwvr_` prefix and a URL-safe body. It is
+ * What an Arkwarden token looks like: the `akw_` prefix and a URL-safe body. It is
  * checked before the token is forwarded anywhere, so a header that is not one (an
  * injected line break, a space, an unrelated credential) never reaches the Cloud and
  * never becomes part of a cache key or a log line.
  */
-const TOKEN_SHAPE = /^iwvr_[A-Za-z0-9_-]{8,256}$/;
+const TOKEN_SHAPE = /^akw_[A-Za-z0-9_-]{8,256}$/;
 
 /**
- * The caller's own infraweaver token from an `Authorization` header, or null when the
+ * The caller's own Arkwarden token from an `Authorization` header, or null when the
  * header is absent, is not a Bearer credential, or carries something that is not shaped
  * like a token. The scheme name is case-insensitive (RFC 7235); the token is not.
  */
@@ -117,7 +117,7 @@ export function bearerToken(authorization: string | undefined): string | null {
 const MAX_TRUSTED_PROXY_HOPS = 10;
 
 /**
- * `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS`: how many reverse proxies sit in front of the
+ * `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS`: how many reverse proxies sit in front of the
  * server, as a whole number from 0 to `MAX_TRUSTED_PROXY_HOPS`. Unset or empty is 0: no
  * forwarded header is read (off loopback {@link assertTrustedProxyHopsSet} refuses unset first). Anything else throws, so a typo fails at start-up instead of
  * quietly trusting (or ignoring) the header.
@@ -128,7 +128,7 @@ export function parseTrustedProxyHops(raw: string | undefined): number {
   const hops = /^\d{1,3}$/.test(text) ? Number(text) : Number.NaN;
   if (!Number.isInteger(hops) || hops > MAX_TRUSTED_PROXY_HOPS) {
     throw new Error(
-      `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS must be a whole number from 0 to ${MAX_TRUSTED_PROXY_HOPS} ` +
+      `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS must be a whole number from 0 to ${MAX_TRUSTED_PROXY_HOPS} ` +
         `(the number of reverse proxies in front of this server); got "${text.slice(0, 40)}".`,
     );
   }

@@ -35,7 +35,7 @@ test("assertBindIsSafe permits a non-loopback bind WITH an origin allow-list", (
 test("assertBindIsSafe refuses a non-loopback bind without an origin allow-list", () => {
   assert.throws(
     () => assertBindIsSafe("0.0.0.0", []),
-    /INFRAWEAVER_MCP_ALLOWED_ORIGINS is unset/,
+    /ARKWARDEN_MCP_ALLOWED_ORIGINS is unset/,
   );
 });
 
@@ -49,7 +49,7 @@ test("isLoopbackBind is not fooled by a hostname that starts with 127.", () => {
 });
 
 test("bearerToken returns a well-formed token and nothing else", () => {
-  const token = "iwvr_Abc123-def_456XYZ";
+  const token = "akw_Abc123-def_456XYZ";
   assert.equal(bearerToken(`Bearer ${token}`), token);
   assert.equal(bearerToken(`bearer ${token}`), token); // the scheme is case-insensitive
   assert.equal(bearerToken(`BEARER ${token}`), token);
@@ -57,20 +57,20 @@ test("bearerToken returns a well-formed token and nothing else", () => {
 });
 
 test("bearerToken refuses a missing, mis-schemed or mis-shaped credential", () => {
-  const token = "iwvr_Abc123-def_456XYZ";
+  const token = "akw_Abc123-def_456XYZ";
   assert.equal(bearerToken(undefined), null);
   assert.equal(bearerToken(""), null);
   assert.equal(bearerToken("Bearer "), null);
   assert.equal(bearerToken(token), null); // no scheme
   assert.equal(bearerToken(`Basic ${token}`), null);
-  assert.equal(bearerToken("Bearer s3cret"), null); // not an infraweaver token
-  assert.equal(bearerToken("Bearer IWVR_Abc123-def_456XYZ"), null); // the prefix is exact
-  assert.equal(bearerToken("Bearer iwvr_short"), null);
-  assert.equal(bearerToken(`Bearer iwvr_${"a".repeat(257)}`), null);
+  assert.equal(bearerToken("Bearer s3cret"), null); // not an Arkwarden token
+  assert.equal(bearerToken("Bearer AKW_Abc123-def_456XYZ"), null); // the prefix is exact
+  assert.equal(bearerToken("Bearer akw_short"), null);
+  assert.equal(bearerToken(`Bearer akw_${"a".repeat(257)}`), null);
   assert.equal(bearerToken(`Bearer ${token} extra`), null); // a second word
   assert.equal(bearerToken(`Bearer ${token}\nx-injected: 1`), null);
-  assert.equal(bearerToken("Bearer iwvr_abcdefgh!ijkl"), null);
-  assert.equal(bearerToken("Bearer iwvr_abcdefgh.ijkl"), null);
+  assert.equal(bearerToken("Bearer akw_abcdefgh!ijkl"), null);
+  assert.equal(bearerToken("Bearer akw_abcdefgh.ijkl"), null);
 });
 
 test("allowedHostname reduces an allow-list entry to the hostname the SDK compares", () => {
@@ -96,7 +96,7 @@ test("assertTrustedProxyHopsSet refuses a non-loopback bind with the setting uns
   for (const raw of [undefined, "", "   "]) {
     assert.throws(
       () => assertTrustedProxyHopsSet("0.0.0.0", raw),
-      /INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS is unset/,
+      /ARKWARDEN_MCP_TRUSTED_PROXY_HOPS is unset/,
       String(raw),
     );
   }
@@ -114,7 +114,7 @@ test("parseTrustedProxyHops defaults to none and takes a small whole number", ()
   assert.equal(parseTrustedProxyHops(" 1 "), 1);
   assert.equal(parseTrustedProxyHops("10"), 10);
   for (const bad of ["-1", "1.5", "1e1", "two", "11", "99999", "0x1"]) {
-    assert.throws(() => parseTrustedProxyHops(bad), /INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS/, bad);
+    assert.throws(() => parseTrustedProxyHops(bad), /ARKWARDEN_MCP_TRUSTED_PROXY_HOPS/, bad);
   }
 });
 

@@ -1,36 +1,36 @@
 # @arkwarden/mcp
 
-> **`infraweaver-mcp` is deprecated in favour of `@arkwarden/mcp`.** The server is the same; only the npm package name changed (the `infraweaver-mcp` and `infraweaver-mcp-http` commands keep their names). Install it with `npx -y -p @arkwarden/mcp infraweaver-mcp`.
+> **The old `infraweaver-mcp` npm package is deprecated in favour of `@arkwarden/mcp`.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [Infraweaver Cloud](https://infraweaver.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [Arkwarden Cloud](https://arkwarden.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
-> This is the **Infraweaver MCP server**: it reads posture Infraweaver already recorded in your Cloud account. It is complementary to the Infraweaver Action's local `infraweaver mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did Infraweaver find, and is it compliant?"*; use `infraweaver mcp` to *scan/validate/plan* right now.
+> This is the **Arkwarden MCP server**: it reads posture Arkwarden already recorded in your Cloud account. It is complementary to the Arkwarden Refactor's local `arkwarden mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did Arkwarden find, and is it compliant?"*; use `arkwarden mcp` to *scan/validate/plan* right now.
 
 ## Tools
 
 | Tool | Auth | What it does |
 | --- | --- | --- |
-| `infraweaver_health_score` | none | Public Terraform Health Score (0–100) + posture for a **public** repo. |
-| `infraweaver_verify_evidence` | none (offline) | Recompute a **Cloud** bundle's hash and check its embedded Ed25519 signature — no network. (Action bundles use a detached `.sig`; see below.) |
-| `infraweaver_verify_keyless` | none (network, stdio only) | Verify a **signed evidence bundle**, a directory written by the Infraweaver Action (Refactor or Import) with keyless signing on: the Sigstore message signature over `SHA256SUMS` (a DSSE attestation is refused), the signing workflow's repository (and workflow file and ref when given, matched exactly), the certificate's commit and workflow run against `manifest.json`, and every file re-hashed, with missing, extra and changed files named. No key to distribute. Reads a directory on the machine the server runs on, so the hosted HTTP server does not offer it. |
-| `infraweaver_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
-| `infraweaver_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
-| `infraweaver_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
-| `infraweaver_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
-| `infraweaver_remediate` | org token (`remediate:write`) | **Write, off by default** (set `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1`). Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
-| `infraweaver_remediation_status` | org token (`remediate:write`) | Poll a dispatched remediation's lifecycle (requested → open → merged/…). |
+| `arkwarden_health_score` | none | Public Terraform Health Score (0–100) + posture for a **public** repo. |
+| `arkwarden_verify_evidence` | none (offline) | Recompute a **Cloud** bundle's hash and check its embedded Ed25519 signature — no network. (Action bundles use a detached `.sig`; see below.) |
+| `arkwarden_verify_keyless` | none (network, stdio only) | Verify a **signed evidence bundle**, a directory written by the Arkwarden Refactor (Refactor or Import) with keyless signing on: the Sigstore message signature over `SHA256SUMS` (a DSSE attestation is refused), the signing workflow's repository (and workflow file and ref when given, matched exactly), the certificate's commit and workflow run against `manifest.json`, and every file re-hashed, with missing, extra and changed files named. No key to distribute. Reads a directory on the machine the server runs on, so the hosted HTTP server does not offer it. |
+| `arkwarden_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
+| `arkwarden_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
+| `arkwarden_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
+| `arkwarden_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
+| `arkwarden_remediate` | org token (`remediate:write`) | **Write, off by default** (set `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1`). Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
+| `arkwarden_remediation_status` | org token (`remediate:write`) | Poll a dispatched remediation's lifecycle (requested → open → merged/…). |
 
-All tools are read-only **except `infraweaver_remediate`**, the single write path — it triggers an Infraweaver fix run that OPENS a PR for a human (it never merges), and needs a token carrying the `remediate:write` scope plus the Infraweaver GitHub App installed on the org. The two token-free tools work the moment the server starts; the rest need a token.
+All tools are read-only **except `arkwarden_remediate`**, the single write path — it triggers an Arkwarden fix run that OPENS a PR for a human (it never merges), and needs a token carrying the `remediate:write` scope plus the Arkwarden GitHub App installed on the org. The two token-free tools work the moment the server starts; the rest need a token.
 
-**Write tools are off by default.** Until you set `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` (or `true`), `infraweaver_remediate` is not registered: it does not appear in the tool listing and a call to it is refused as an unknown tool. `infraweaver_remediation_status` only reads, so it is always listed.
+**Write tools are off by default.** Until you set `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1` (or `true`), `arkwarden_remediate` is not registered: it does not appear in the tool listing and a call to it is refused as an unknown tool. `arkwarden_remediation_status` only reads, so it is always listed.
 
-**Migrating:** an existing setup that relies on `infraweaver_remediate` must add `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` to the server's environment, for example in the `env` block of your `mcp.json`. Read tools are unchanged.
+**Migrating:** an existing setup that relies on `arkwarden_remediate` must add `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1` to the server's environment, for example in the `env` block of your `mcp.json`. Read tools are unchanged.
 
 ## Requirements
 
-- Node.js ≥ 20.10 — except `infraweaver_verify_keyless`, which loads the `@sigstore` verify packages on first use (sigstore-js, against the Sigstore trusted root, falling back to the one shipped with it when the live one cannot be fetched) and needs a Node their `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
+- Node.js ≥ 20.10 — except `arkwarden_verify_keyless`, which loads the `@sigstore` verify packages on first use (sigstore-js, against the Sigstore trusted root, falling back to the one shipped with it when the live one cannot be fetched) and needs a Node their `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
 - An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
-- A Infraweaver Cloud org token (`iwvr_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `infraweaver_findings` and `infraweaver_evidence_export` additionally need the `evidence:read` scope; `infraweaver_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the Infraweaver GitHub App installed on the org.
+- An Arkwarden Cloud org token (`akw_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `arkwarden_findings` and `arkwarden_evidence_export` additionally need the `evidence:read` scope; `arkwarden_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the Arkwarden GitHub App installed on the org.
 
 ## Configuration
 
@@ -38,20 +38,20 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `INFRAWEAVER_API_URL` | `https://infraweaver.io` | Your Cloud base URL, no trailing slash (API served under `/api`). https, or http for a loopback host only; no query, fragment or credentials. |
-| `INFRAWEAVER_API_TOKEN` | — | The `iwvr_…` org token for the **stdio** transport. Optional at boot; required per-call for authenticated tools. **Ignored by the HTTP transport**, where each client sends its own token (see below). |
-| `INFRAWEAVER_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
-| `INFRAWEAVER_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
-| `INFRAWEAVER_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
-| `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `infraweaver_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
+| `ARKWARDEN_API_URL` | `https://arkwarden.io` | Your Cloud base URL, no trailing slash (API served under `/api`). https, or http for a loopback host only; no query, fragment or credentials. |
+| `ARKWARDEN_API_TOKEN` | — | The `akw_…` org token for the **stdio** transport. Optional at boot; required per-call for authenticated tools. **Ignored by the HTTP transport**, where each client sends its own token (see below). |
+| `ARKWARDEN_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
+| `ARKWARDEN_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
+| `ARKWARDEN_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
+| `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `arkwarden_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
 | `PORT` | `3010` | HTTP transport only. |
-| `INFRAWEAVER_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `INFRAWEAVER_MCP_ALLOWED_ORIGINS` is **required** (the server refuses to boot without it). |
-| `INFRAWEAVER_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
-| `INFRAWEAVER_MCP_ALLOWED_ORIGINS` | *(off on loopback)* | HTTP transport CORS origin allow-list (browser clients), as comma-separated full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. **Required** for a non-loopback bind: the server refuses to boot without it. |
-| `INFRAWEAVER_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
-| `INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT` | a quarter of the cap, at least 1 | HTTP transport: the most in-flight requests one token may hold, so a single caller cannot fill every slot. Over it, a request is refused `429`. |
-| `INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE` | `30` | HTTP transport: the most new tokens one network address may have put to the Cloud in a minute, so a flood of made-up tokens from one address cannot fill the Cloud-check slots. Over it, a request is refused `429` with `Retry-After`. Counted by the connection's own address unless `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` is set, so behind a proxy it is otherwise shared by every client. |
-| `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` | `0` on loopback; **required** otherwise | HTTP transport: how many reverse proxies sit in front of the server, a whole number from 0 to 10. A non-loopback bind refuses to start unless it is set, `0` included. `0` reads no forwarded header. With N > 0 the client address for the token-check limit is the Nth entry from the right of `X-Forwarded-For` (the address the closest trusted proxy saw), never the leftmost; it falls back to the connection's address when the header has fewer entries or the entry is not an IP address. Set it to `1` behind a single platform proxy such as Railway. Anything else refuses to start. |
+| `ARKWARDEN_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `ARKWARDEN_MCP_ALLOWED_ORIGINS` is **required** (the server refuses to boot without it). |
+| `ARKWARDEN_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
+| `ARKWARDEN_MCP_ALLOWED_ORIGINS` | *(off on loopback)* | HTTP transport CORS origin allow-list (browser clients), as comma-separated full origins e.g. `https://ide.example`. Also drives the SDK's `Origin` validation. **Required** for a non-loopback bind: the server refuses to boot without it. |
+| `ARKWARDEN_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
+| `ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT` | a quarter of the cap, at least 1 | HTTP transport: the most in-flight requests one token may hold, so a single caller cannot fill every slot. Over it, a request is refused `429`. |
+| `ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE` | `30` | HTTP transport: the most new tokens one network address may have put to the Cloud in a minute, so a flood of made-up tokens from one address cannot fill the Cloud-check slots. Over it, a request is refused `429` with `Retry-After`. Counted by the connection's own address unless `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` is set, so behind a proxy it is otherwise shared by every client. |
+| `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` | `0` on loopback; **required** otherwise | HTTP transport: how many reverse proxies sit in front of the server, a whole number from 0 to 10. A non-loopback bind refuses to start unless it is set, `0` included. `0` reads no forwarded header. With N > 0 the client address for the token-check limit is the Nth entry from the right of `X-Forwarded-For` (the address the closest trusted proxy saw), never the leftmost; it falls back to the connection's address when the header has fewer entries or the entry is not an IP address. Set it to `1` behind a single platform proxy such as Railway. Anything else refuses to start. |
 
 ## Install & build
 
@@ -65,9 +65,9 @@ npm run build
 **Claude Code:**
 
 ```bash
-claude mcp add infraweaver \
-  -e INFRAWEAVER_API_TOKEN=iwvr_your_token \
-  -- npx -y -p @arkwarden/mcp infraweaver-mcp
+claude mcp add arkwarden \
+  -e ARKWARDEN_API_TOKEN=akw_your_token \
+  -- npx -y -p @arkwarden/mcp arkwarden-mcp
 ```
 
 **Cursor / Windsurf / any `mcp.json`** — see [`examples/mcp.json`](./examples/mcp.json):
@@ -75,10 +75,10 @@ claude mcp add infraweaver \
 ```json
 {
   "mcpServers": {
-    "infraweaver": {
+    "arkwarden": {
       "command": "npx",
-      "args": ["-y", "-p", "@arkwarden/mcp", "infraweaver-mcp"],
-      "env": { "INFRAWEAVER_API_TOKEN": "iwvr_your_token" }
+      "args": ["-y", "-p", "@arkwarden/mcp", "arkwarden-mcp"],
+      "env": { "ARKWARDEN_API_TOKEN": "akw_your_token" }
     }
   }
 }
@@ -86,22 +86,22 @@ claude mcp add infraweaver \
 
 Then ask your agent things like:
 
-- *"What's the Terraform health score for `hashicorp/terraform`?"* → `infraweaver_health_score`
-- *"List the critical and high findings for `acme/platform-core`."* → `infraweaver_findings`
-- *"Export the Cyber Essentials evidence and verify it offline."* → `infraweaver_evidence_export` → `infraweaver_verify_evidence`
+- *"What's the Terraform health score for `hashicorp/terraform`?"* → `arkwarden_health_score`
+- *"List the critical and high findings for `acme/platform-core`."* → `arkwarden_findings`
+- *"Export the Cyber Essentials evidence and verify it offline."* → `arkwarden_evidence_export` → `arkwarden_verify_evidence`
 
-> **Authenticity vs. integrity.** `infraweaver_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **Infraweaver's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `INFRAWEAVER_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once Infraweaver Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true` and `verified: true`; with no pin at all it returns `provenanceConfirmed: null` and `verified: false` (a self-signed bundle is only `integrityVerified: true`) and flags the gap. A bundle whose `fingerprint_sha256` claim is not the fingerprint of its own embedded key fails outright, and the `fingerprintSha256` the tool reports is always the one derived from the key (`claimedFingerprintSha256` echoes the claim). The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as Infraweaver provenance. `pinSource` always says which pin matched.
+> **Authenticity vs. integrity.** `arkwarden_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **Arkwarden's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `ARKWARDEN_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once Arkwarden Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true` and `verified: true`; with no pin at all it returns `provenanceConfirmed: null` and `verified: false` (a self-signed bundle is only `integrityVerified: true`) and flags the gap. A bundle whose `fingerprint_sha256` claim is not the fingerprint of its own embedded key fails outright, and the `fingerprintSha256` the tool reports is always the one derived from the key (`claimedFingerprintSha256` echoes the claim). The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as Arkwarden provenance. `pinSource` always says which pin matched.
 >
-> **Where the fingerprint comes from.** Infraweaver Cloud serves its current evidence signing key at `/.well-known/infraweaver-evidence-keys.json` on the Cloud origin — each entry's `fingerprint_sha256` is the value to pin in `INFRAWEAVER_EVIDENCE_FINGERPRINTS`. Fetch it yourself over HTTPS from the origin you trust; this server never fetches pins.
+> **Where the fingerprint comes from.** Arkwarden Cloud serves its current evidence signing key at `/.well-known/arkwarden-evidence-keys.json` on the Cloud origin — each entry's `fingerprint_sha256` is the value to pin in `ARKWARDEN_EVIDENCE_FINGERPRINTS`. Fetch it yourself over HTTPS from the origin you trust; this server never fetches pins.
 >
 > **`key_id` and `signed_at` are unsigned.** Only `content_hash` is covered by the signature. The `signature.keyId` and `signature.signedAt` the tool returns are copied from the bundle as-is, so anyone holding it can rewrite them without breaking the signature — they identify, they do not authenticate, and the tool never uses them for a verdict.
 
-**Cloud bundles only — there are two signing schemes.** `infraweaver_verify_evidence` verifies a **Cloud** bundle: the signature is *embedded* under `signature.signature` and covers the UTF-8 bytes of the `content_hash` string, so the bundle is self-contained. A bundle produced by the **Infraweaver Action** (in CI or via the CLI) is signed the other way: a *detached* `.sig` file beside it, over the artefact file's **exact bytes**, with the bundle embedding only signature metadata (`signature.detached_signature`) and no `content_hash` at all.
+**Cloud bundles only — there are two signing schemes.** `arkwarden_verify_evidence` verifies a **Cloud** bundle: the signature is *embedded* under `signature.signature` and covers the UTF-8 bytes of the `content_hash` string, so the bundle is self-contained. A bundle produced by the **Arkwarden Refactor** (in CI or via the CLI) is signed the other way: a *detached* `.sig` file beside it, over the artefact file's **exact bytes**, with the bundle embedding only signature metadata (`signature.detached_signature`) and no `content_hash` at all.
 
 Handing an Action bundle to this tool therefore reports a verification **failure** — missing signature bytes, missing content hash — which is a scheme mismatch, **not** a tampered artefact. The tool says so explicitly in its output when it recognises one. Verify engine bundles with the standalone verifier instead:
 
 ```bash
-infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>
+arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>
 ```
 
 ## Run the hosted HTTP transport
@@ -112,41 +112,41 @@ For remote or browser-based clients, run the Streamable HTTP transport:
 npm run start:http          # listens on http://127.0.0.1:3010/mcp
 ```
 
-It binds **loopback only** by default, ships with DNS-rebinding protection on by default, and keeps CORS off until you set `INFRAWEAVER_MCP_ALLOWED_ORIGINS`. A `Dockerfile` is included for hosting.
+It binds **loopback only** by default, ships with DNS-rebinding protection on by default, and keeps CORS off until you set `ARKWARDEN_MCP_ALLOWED_ORIGINS`. A `Dockerfile` is included for hosting.
 
 The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
-**Each client sends its own Infraweaver token.** In hosted mode the bearer on every `/mcp` request is the caller's own `iwvr_…` token, and the server forwards *that* token to Infraweaver Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer iwvr_…` header, or one that is not shaped like an Infraweaver token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud.
+**Each client sends its own Arkwarden token.** In hosted mode the bearer on every `/mcp` request is the caller's own `akw_…` token, and the server forwards *that* token to Arkwarden Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer akw_…` header, or one that is not shaped like an Arkwarden token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud.
 
-**A token is checked against the Cloud before anything runs.** A well-formed `iwvr_…` string proves nothing, so the first request carrying a new token is put to the Cloud (`GET /api/v1/whoami`, the route the Cloud keeps for this: it authenticates the bearer, needs no scope and reads no data, and answers `{ org_id, scopes, kind }`) and nothing else happens until the Cloud answers. The token-free tools (`infraweaver_verify_evidence`, `infraweaver_health_score`) therefore run only for a caller the Cloud has vouched for:
+**A token is checked against the Cloud before anything runs.** A well-formed `akw_…` string proves nothing, so the first request carrying a new token is put to the Cloud (`GET /api/v1/whoami`, the route the Cloud keeps for this: it authenticates the bearer, needs no scope and reads no data, and answers `{ org_id, scopes, kind }`) and nothing else happens until the Cloud answers. The token-free tools (`arkwarden_verify_evidence`, `arkwarden_health_score`) therefore run only for a caller the Cloud has vouched for:
 
 - The Cloud accepts it (`200` with a whoami answer; a token holding any scope, however narrow, passes): the request is served. The answer is kept for **one minute**, keyed by a hash of the token, so a token revoked in the Cloud stops working here within a minute.
 - The Cloud does not know it (`401`): refused `401` before the body is read. That answer is kept for **five seconds**, so a flood of one made-up token costs one Cloud call.
 - The Cloud cannot be asked (an outage, a timeout, a redirect, any status that is not a clear yes or no, a `403` and a `200` whose body is not a whoami answer included): refused `503` with `Retry-After`. It fails closed, and the outage itself is not remembered.
 
-Both tables are bounded (1,024 entries each, oldest out first, so made-up tokens cannot push out a real user's entry), concurrent checks of one token share one Cloud call, and at most 16 checks are in flight at once (a new token past that is told `503` to retry). Each token may also hold only a share of the in-flight slots (`INFRAWEAVER_MCP_MAX_INFLIGHT_PER_CLIENT`).
+Both tables are bounded (1,024 entries each, oldest out first, so made-up tokens cannot push out a real user's entry), concurrent checks of one token share one Cloud call, and at most 16 checks are in flight at once (a new token past that is told `503` to retry). Each token may also hold only a share of the in-flight slots (`ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT`).
 
-**A flood of made-up tokens from one address cannot crowd out everyone else.** A check that has to ask the Cloud is charged to the caller's network address: one address may have only a quarter of the 16 check slots in use at once, and may start only 30 new checks a minute (`INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE`). Past either, the request is refused `429` with `Retry-After` and the Cloud is not asked; answers already held (an accepted token, or a refusal from the last five seconds) cost nothing and are not counted. An IPv6 address counts as its `/64`, and an IPv4-mapped one as the IPv4 address. With `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS=0` the address is the connection's own: the server reads no `X-Forwarded-For`, so behind a reverse proxy or load balancer every caller shares the proxy's address and the limit applies to the deployment as a whole. That is why a non-loopback bind will not start with the setting left out: it must be written down, `0` only for clients that connect directly. Set `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (`1` behind a single platform proxy such as Railway) and the address becomes the one the closest proxy saw, taken as that many entries from the right of `X-Forwarded-For`; a client cannot choose it, because entries it adds sit to the left. Set it only when that many proxies really do append to the header, since otherwise the entry is one a client wrote. Raise `INFRAWEAVER_MCP_MAX_TOKEN_CHECKS_PER_MINUTE` to suit how many new tokens a minute your clients really present. Two clients with different tokens get their own Cloud calls and their own cached answers; the Cloud's scopes and plan limits apply to each caller as they would anywhere else. `/healthz` stays open and reports only that the process is up.
+**A flood of made-up tokens from one address cannot crowd out everyone else.** A check that has to ask the Cloud is charged to the caller's network address: one address may have only a quarter of the 16 check slots in use at once, and may start only 30 new checks a minute (`ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE`). Past either, the request is refused `429` with `Retry-After` and the Cloud is not asked; answers already held (an accepted token, or a refusal from the last five seconds) cost nothing and are not counted. An IPv6 address counts as its `/64`, and an IPv4-mapped one as the IPv4 address. With `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS=0` the address is the connection's own: the server reads no `X-Forwarded-For`, so behind a reverse proxy or load balancer every caller shares the proxy's address and the limit applies to the deployment as a whole. That is why a non-loopback bind will not start with the setting left out: it must be written down, `0` only for clients that connect directly. Set `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` to the number of proxies in front of the server (`1` behind a single platform proxy such as Railway) and the address becomes the one the closest proxy saw, taken as that many entries from the right of `X-Forwarded-For`; a client cannot choose it, because entries it adds sit to the left. Set it only when that many proxies really do append to the header, since otherwise the entry is one a client wrote. Raise `ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE` to suit how many new tokens a minute your clients really present. Two clients with different tokens get their own Cloud calls and their own cached answers; the Cloud's scopes and plan limits apply to each caller as they would anywhere else. `/healthz` stays open and reports only that the process is up.
 
 ```jsonc
 // An HTTP-capable MCP client's configuration: the token is the caller's own.
-{ "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer iwvr_your_token" } }
+{ "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer akw_your_token" } }
 ```
 
-To expose it (containers, remote clients), set `INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0` **and** an origin allow-list — the server refuses to boot exposed without naming which origins may call it — **and** `INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS` (`1` behind a single platform proxy such as Railway, `0` only when clients connect directly). Put TLS in front of it: the token travels in a header.
+To expose it (containers, remote clients), set `ARKWARDEN_MCP_BIND_ADDRESS=0.0.0.0` **and** an origin allow-list — the server refuses to boot exposed without naming which origins may call it — **and** `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` (`1` behind a single platform proxy such as Railway, `0` only when clients connect directly). Put TLS in front of it: the token travels in a header.
 
 ```bash
-INFRAWEAVER_MCP_BIND_ADDRESS=0.0.0.0 \
-INFRAWEAVER_MCP_ALLOWED_ORIGINS=https://ide.example.com \
-INFRAWEAVER_MCP_TRUSTED_PROXY_HOPS=1 \
+ARKWARDEN_MCP_BIND_ADDRESS=0.0.0.0 \
+ARKWARDEN_MCP_ALLOWED_ORIGINS=https://ide.example.com \
+ARKWARDEN_MCP_TRUSTED_PROXY_HOPS=1 \
   npm run start:http
 ```
 
 Tokens are never logged, never put in an error or a tool result, and the findings cache is keyed by a hash of the caller's token and the Cloud's address, so one caller never reads another's answer. That cache is the one piece of state shared between callers within a process: it is a single table for every caller (16 entries, 64 MB), so a busy caller can push another's entries out (they are fetched again, nothing more), and an answer is served for up to 30 seconds after the Cloud would refuse it.
 
-The **stdio** transport is unchanged: it keeps using `INFRAWEAVER_API_TOKEN` from its environment.
+The **stdio** transport is unchanged: it keeps using `ARKWARDEN_API_TOKEN` from its environment.
 
-**Breaking, hosted mode only:** `INFRAWEAVER_MCP_AUTH_TOKEN` is retired. Before, a shared bearer gated `/mcp` and every caller was served under the server's one `INFRAWEAVER_API_TOKEN`; now neither is used (the server logs a warning if either is still set) and each client must send its own token. Remove `INFRAWEAVER_MCP_AUTH_TOKEN` from your deployment and point clients at their own `iwvr_…` tokens. A non-loopback deployment that did not set `INFRAWEAVER_MCP_ALLOWED_ORIGINS` still fails at boot with an error naming it. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer.)
+**Breaking, hosted mode only:** `ARKWARDEN_MCP_AUTH_TOKEN` is retired. Before, a shared bearer gated `/mcp` and every caller was served under the server's one `ARKWARDEN_API_TOKEN`; now neither is used (the server logs a warning if either is still set) and each client must send its own token. Remove `ARKWARDEN_MCP_AUTH_TOKEN` from your deployment and point clients at their own `akw_…` tokens. A non-loopback deployment that did not set `ARKWARDEN_MCP_ALLOWED_ORIGINS` still fails at boot with an error naming it. (For a full hosted deployment the MCP spec's OAuth flow is the longer-term answer.)
 
 ## Develop & test
 
@@ -161,18 +161,18 @@ npm run inspector      # open the MCP Inspector against the stdio server
 ### MCP Inspector
 
 ```bash
-npx -y @modelcontextprotocol/inspector npx -y -p @arkwarden/mcp infraweaver-mcp
+npx -y @modelcontextprotocol/inspector npx -y -p @arkwarden/mcp arkwarden-mcp
 ```
 
-Set `INFRAWEAVER_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
+Set `ARKWARDEN_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
 
 ## Troubleshooting
 
-- **"No INFRAWEAVER_API_TOKEN configured"** — the token-free tools still work; set the token for the rest.
-- **401 Unauthorized** — token is missing/expired/revoked. Mint a fresh one. On the HTTP transport a `401` from `/mcp` itself means the request carried no `Authorization: Bearer iwvr_…` header (or one not shaped like a token); send your own token.
+- **"No ARKWARDEN_API_TOKEN configured"** — the token-free tools still work; set the token for the rest.
+- **401 Unauthorized** — token is missing/expired/revoked. Mint a fresh one. On the HTTP transport a `401` from `/mcp` itself means the request carried no `Authorization: Bearer akw_…` header (or one not shaped like a token); send your own token.
 - **402 Payment required** — a private repo (or a non-starter compliance framework) needs a paid plan.
 - **404 Not found** — the repo isn't connected to this org yet, or hasn't reported a run.
-- **"no public report" from `infraweaver_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
+- **"no public report" from `arkwarden_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
 - **Nothing shows in the client** — check the client's MCP server logs (this server logs to **stderr**; stdout is reserved for JSON-RPC).
 - **`Unsupported protocol version: 2025-11-25` (`-32022`)** — the client is speaking the 2025-era protocol. This server implements `2026-07-28` only; upgrade the client (or, for the SDK's own `Client`, pin it: `versionNegotiation: { mode: { pin: "2026-07-28" } }`).
 
@@ -213,11 +213,11 @@ Two trusted-publishing facts that outlive any single release:
 
 ## Security model
 
-- Almost entirely read-only, and write tools are off unless `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set. The single write path, `infraweaver_remediate`, does not touch a repo directly — it POSTs to Infraweaver Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
-- The token is sent only as a `Bearer` header to `INFRAWEAVER_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built. Text from the Cloud that lands in a tool result (finding descriptions and paths, error messages, identities, hashes, the notes a verifier reports) is bounded and cleaned first: control characters become spaces, and zero-width and other format characters, bidirectional overrides and isolates, the Unicode tag block and variation selectors are removed, so text cannot be hidden from a reader or reordered. The exceptions are the objects passed through whole on purpose (the evidence bundle, the crosswalk pack, run-context settings), which must reach a verifier unaltered and carry a note saying their strings are data, not instructions.
-- `infraweaver_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
-- The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y -p @arkwarden/mcp infraweaver-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
-- The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `iwvr_…` token as the bearer, which is checked against the Cloud (a made-up `iwvr_…` string is refused, and an outage refuses everyone: it fails closed) and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`INFRAWEAVER_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests overall and per token, and defaults CORS closed. Being stateless, it holds no per-client session for an attacker to exhaust or hijack; the one shared table is the findings cache described above.
+- Almost entirely read-only, and write tools are off unless `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS` is set. The single write path, `arkwarden_remediate`, does not touch a repo directly — it POSTs to Arkwarden Cloud, which (server-side, via its GitHub App) dispatches a fix run that OPENS a PR for a human. It never merges, comments, or mints a token, and it requires the dedicated `remediate:write` scope, which only human-minted org tokens carry (machine/OIDC/CI-run identities are withheld it, so a run can't fan out into more runs).
+- The token is sent only as a `Bearer` header to `ARKWARDEN_API_URL`. Secrets the Cloud may return (`apiToken`, module credentials) are stripped before a tool result is built. Text from the Cloud that lands in a tool result (finding descriptions and paths, error messages, identities, hashes, the notes a verifier reports) is bounded and cleaned first: control characters become spaces, and zero-width and other format characters, bidirectional overrides and isolates, the Unicode tag block and variation selectors are removed, so text cannot be hidden from a reader or reordered. The exceptions are the objects passed through whole on purpose (the evidence bundle, the crosswalk pack, run-context settings), which must reach a verifier unaltered and carry a note saying their strings are data, not instructions.
+- `arkwarden_verify_evidence` runs entirely offline and separates **integrity** (`integrityVerified`) from **authenticity** (`provenanceConfirmed`, required by `verified`) — a self-signed bundle can never read as verified or authentic without a pinned fingerprint.
+- The published package ships an `npm-shrinkwrap.json`, so a consumer running `npx -y -p @arkwarden/mcp arkwarden-mcp` installs the entire transitive dependency tree locked to integrity hashes — a freshly-published malicious transitive version can't be pulled in by live semver resolution.
+- The HTTP transport holds no token of its own: every `/mcp` request must carry the caller's own `akw_…` token as the bearer, which is checked against the Cloud (a made-up `akw_…` string is refused, and an outage refuses everyone: it fails closed) and then forwarded to the Cloud for that request only (no shared-token fallback). Tokens are not logged, echoed or shared through the cache. It binds loopback by default and **refuses to boot** on a non-loopback interface without an origin allow-list (`ARKWARDEN_MCP_ALLOWED_ORIGINS`); it defends localhost with a Host allow-list (DNS-rebinding protection), caps in-flight requests overall and per token, and defaults CORS closed. Being stateless, it holds no per-client session for an attacker to exhaust or hijack; the one shared table is the findings cache described above.
 
 ## Contributor License Agreement
 
@@ -240,4 +240,4 @@ Licensed under the **GNU Affero General Public License v3.0 or later**
 this server as a network service, you must offer its source to that service's
 users. See [LICENSE](./LICENSE) for the full text.
 
-A commercial licence is also available for organisations that cannot use this server under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@infraweaver.io](mailto:contact@infraweaver.io).
+A commercial licence is also available for organisations that cannot use this server under the AGPL, for example to embed it in a closed-source product or to run a modified version as a service without publishing the changes. Contact [contact@arkwarden.io](mailto:contact@arkwarden.io).

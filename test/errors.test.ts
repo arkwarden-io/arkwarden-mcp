@@ -29,7 +29,7 @@ test("403 on the remediation routes names remediate:write", () => {
       /evidence:read/,
       `${path} needs remediate:write — quoting evidence:read sends the reader to the wrong token setting`,
     );
-    assert.match(err.message, /infraweaver_remediate/);
+    assert.match(err.message, /arkwarden_remediate/);
   }
 });
 
@@ -41,15 +41,15 @@ test("403 on the evidence export names evidence:read", () => {
   );
   assert.match(err.message, /evidence:read/);
   assert.doesNotMatch(err.message, /remediate:write/);
-  assert.match(err.message, /infraweaver_evidence_export/);
+  assert.match(err.message, /arkwarden_evidence_export/);
 });
 
 test("403 on an unrecognized path lists both scopes and their operations", () => {
   const err = describeApiFailure(403, {}, { path: "/api/crosswalk" });
   assert.match(err.message, /evidence:read/);
   assert.match(err.message, /remediate:write/);
-  assert.match(err.message, /infraweaver_evidence_export/);
-  assert.match(err.message, /infraweaver_remediation_status/);
+  assert.match(err.message, /arkwarden_evidence_export/);
+  assert.match(err.message, /arkwarden_remediation_status/);
 });
 
 test("403 keeps the Cloud's own message when it sends one", () => {

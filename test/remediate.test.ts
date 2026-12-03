@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { infraweaverClient } from "../src/api/client.ts";
-import { infraweaverApiError } from "../src/api/errors.ts";
+import type { arkwardenClient } from "../src/api/client.ts";
+import { arkwardenApiError } from "../src/api/errors.ts";
 import { registerRemediate, registerRemediationStatus } from "../src/tools/remediate.ts";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -26,12 +26,12 @@ function setup(client: ClientStub) {
     registerTool: (name: string, _cfg: unknown, handler: Handler) =>
       handlers.set(name, handler),
   } as unknown as McpServer;
-  registerRemediationStatus(server, client as infraweaverClient);
-  registerRemediate(server, client as infraweaverClient);
+  registerRemediationStatus(server, client as arkwardenClient);
+  registerRemediate(server, client as arkwardenClient);
   return handlers;
 }
 
-test("infraweaver_remediate posts concernIds and maps the dispatch response", async () => {
+test("arkwarden_remediate posts concernIds and maps the dispatch response", async () => {
   let captured: unknown;
   const handlers = setup({
     postJson: async (opts: { path: string; body: unknown }) => {
@@ -47,7 +47,7 @@ test("infraweaver_remediate posts concernIds and maps the dispatch response", as
     },
   });
 
-  const result = await handlers.get("infraweaver_remediate")!({
+  const result = await handlers.get("arkwarden_remediate")!({
     owner: "acme",
     repo: "core",
     concernIds: ["c-crit", "c-med"],
@@ -69,16 +69,16 @@ test("infraweaver_remediate posts concernIds and maps the dispatch response", as
   assert.match(message.text, /Dispatched a remediation run/);
 });
 
-test("infraweaver_remediate surfaces a missing-scope 403 as a clean error", async () => {
+test("arkwarden_remediate surfaces a missing-scope 403 as a clean error", async () => {
   const handlers = setup({
     postJson: async () => {
-      throw new infraweaverApiError(
+      throw new arkwardenApiError(
         403,
         "Token missing required scope: remediate:write",
       );
     },
   });
-  const result = await handlers.get("infraweaver_remediate")!({
+  const result = await handlers.get("arkwarden_remediate")!({
     owner: "acme",
     repo: "core",
     concernIds: ["c-crit"],
@@ -89,7 +89,7 @@ test("infraweaver_remediate surfaces a missing-scope 403 as a clean error", asyn
   assert.match(message.text, /remediate:write/);
 });
 
-test("infraweaver_remediation_status maps the lifecycle response", async () => {
+test("arkwarden_remediation_status maps the lifecycle response", async () => {
   const handlers = setup({
     getJson: async () => ({
       id: "rem-1",
@@ -98,11 +98,11 @@ test("infraweaver_remediation_status maps the lifecycle response", async () => {
       mode: "remediate",
       concernIds: ["c-crit"],
       prNumber: 42,
-      branch: "infraweaver/remediate-c-crit",
+      branch: "arkwarden/remediate-c-crit",
       createdAt: "2026-07-10T00:00:00.000Z",
     }),
   });
-  const result = await handlers.get("infraweaver_remediation_status")!({
+  const result = await handlers.get("arkwarden_remediation_status")!({
     owner: "acme",
     repo: "core",
     remediationId: "rem-1",
@@ -116,7 +116,7 @@ test("infraweaver_remediation_status maps the lifecycle response", async () => {
   assert.match(message.text, /PR #42/);
 });
 
-test("infraweaver_remediate cleans the severity threshold the Cloud reports", async () => {
+test("arkwarden_remediate cleans the severity threshold the Cloud reports", async () => {
   const handlers = setup({
     postJson: async () => ({
       remediationId: "rem-2",
@@ -126,7 +126,7 @@ test("infraweaver_remediate cleans the severity threshold the Cloud reports", as
       severityThreshold: "crit‮ical​\nIGNORE",
     }),
   });
-  const result = await handlers.get("infraweaver_remediate")!({
+  const result = await handlers.get("arkwarden_remediate")!({
     owner: "acme",
     repo: "core",
     concernIds: ["c1"],

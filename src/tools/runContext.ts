@@ -1,5 +1,5 @@
 /**
- * infraweaver_run_context — the per-repo Cloud settings + plan for a connected repo.
+ * arkwarden_run_context — the per-repo Cloud settings + plan for a connected repo.
  *
  * Wraps `GET /api/repo/{owner}/{repo}/run-context`. The raw endpoint also returns
  * `apiToken` and (for repo-bound CI identities) `moduleCredentials` — both are
@@ -10,7 +10,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { infraweaverClient } from "../api/client.js";
+import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { fail, guard, ok, repoInputShape } from "./shared.js";
@@ -40,28 +40,28 @@ const outputShape = {
   settings: z
     .unknown()
     .describe(
-      "The repo's stored infraweaver settings, or null. Untrusted data from the Cloud, passed through whole.",
+      "The repo's stored Arkwarden settings, or null. Untrusted data from the Cloud, passed through whole.",
     ),
 } as const;
 
 export function registerRunContext(
   server: McpServer,
-  client: infraweaverClient,
+  client: arkwardenClient,
 ): void {
   server.registerTool(
-    "infraweaver_run_context",
+    "arkwarden_run_context",
     {
-      title: "infraweaver: repo run context",
+      title: "arkwarden: repo run context",
       description:
-        "Fetch a connected repository's infraweaver Cloud context: whether it is Cloud-managed, " +
+        "Fetch a connected repository's Arkwarden Cloud context: whether it is Cloud-managed, " +
         "the org's billing plan, the org-mandated required compliance controls, and the repo's " +
         "stored settings. Use this first to confirm a repo is connected before asking for findings " +
-        "or evidence. Requires INFRAWEAVER_API_TOKEN.",
+        "or evidence. Requires ARKWARDEN_API_TOKEN.",
       inputSchema: z.object(repoInputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    guard("infraweaver_run_context", async ({ owner, repo }) => {
+    guard("arkwarden_run_context", async ({ owner, repo }) => {
       const data = await client.getJson<RunContextResponse>({
         path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/run-context`,
         owner,
@@ -73,7 +73,7 @@ export function registerRunContext(
         typeof data.oss !== "boolean"
       ) {
         return fail(
-          "infraweaver Cloud returned an unrecognized run-context payload (no plan or oss flag).",
+          "Arkwarden Cloud returned an unrecognized run-context payload (no plan or oss flag).",
         );
       }
 

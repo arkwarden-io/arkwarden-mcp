@@ -1,6 +1,6 @@
 /**
- * Does infraweaver Cloud accept this token? The hosted transport asks once per token,
- * before it reads a body or builds a server, so a made-up `iwvr_…` string never gets
+ * Does Arkwarden Cloud accept this token? The hosted transport asks once per token,
+ * before it reads a body or builds a server, so a made-up `akw_…` string never gets
  * to run a tool.
  *
  * The question is put to `GET /api/v1/whoami`, the route the Cloud keeps for exactly
@@ -31,8 +31,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { infraweaverClient } from "./api/client.js";
-import { infraweaverApiError } from "./api/errors.js";
+import { arkwardenClient } from "./api/client.js";
+import { arkwardenApiError } from "./api/errors.js";
 import type { Config } from "./config.js";
 
 /** What the Cloud said about a token, or why it could not say. */
@@ -194,12 +194,12 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
   const timeoutMs = Math.min(config.timeoutMs, checkTimeoutMs);
 
   async function ask(token: string): Promise<TokenVerdict> {
-    const client = new infraweaverClient({ ...config, apiToken: token, timeoutMs });
+    const client = new arkwardenClient({ ...config, apiToken: token, timeoutMs });
     try {
       const body = await client.getJson<unknown>({ path: WHOAMI_PATH });
       return isWhoamiAnswer(body) ? "valid" : "unavailable";
     } catch (error) {
-      if (error instanceof infraweaverApiError && error.status === 401) return "rejected";
+      if (error instanceof arkwardenApiError && error.status === 401) return "rejected";
       return "unavailable";
     }
   }

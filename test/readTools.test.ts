@@ -1,6 +1,6 @@
 /**
  * The three authenticated/public READ tools that had no test of their own:
- * infraweaver_crosswalk, infraweaver_evidence_export, infraweaver_health_score.
+ * arkwarden_crosswalk, arkwarden_evidence_export, arkwarden_health_score.
  *
  * Each is a thin mapping from a Cloud response to a `structuredContent` the
  * strict output schema will accept — and "thin" is exactly why they were
@@ -17,8 +17,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { BoundedCache } from "../src/api/cache.ts";
-import type { infraweaverClient } from "../src/api/client.ts";
-import { infraweaverApiError } from "../src/api/errors.ts";
+import type { arkwardenClient } from "../src/api/client.ts";
+import { arkwardenApiError } from "../src/api/errors.ts";
 import { registerCrosswalk } from "../src/tools/crosswalk.ts";
 import { registerEvidenceExport } from "../src/tools/evidenceExport.ts";
 import { registerFindings } from "../src/tools/findings.ts";
@@ -31,7 +31,7 @@ type Handler = (args: Record<string, unknown>) => Promise<{
 }>;
 
 /** A findings registration with its own cache, so no test sees another's entry. */
-function findingsWithFreshCache(server: McpServer, client: infraweaverClient): void {
+function findingsWithFreshCache(server: McpServer, client: arkwardenClient): void {
   registerFindings(
     server,
     client,
@@ -62,7 +62,7 @@ type ClientStub = {
 };
 
 function setup(
-  register: (server: McpServer, client: infraweaverClient) => void,
+  register: (server: McpServer, client: arkwardenClient) => void,
   client: ClientStub,
 ): { handlers: Map<string, Handler>; annotations: Map<string, Record<string, unknown>> } {
   const handlers = new Map<string, Handler>();
@@ -77,11 +77,11 @@ function setup(
       annotations.set(name, cfg.annotations ?? {});
     },
   } as unknown as McpServer;
-  register(server, client as infraweaverClient);
+  register(server, client as arkwardenClient);
   return { handlers, annotations };
 }
 
-describe("infraweaver_crosswalk", () => {
+describe("arkwarden_crosswalk", () => {
   it("asks for the manifest when no framework is given", async () => {
     const paths: string[] = [];
     const { handlers } = setup(registerCrosswalk, {
@@ -90,7 +90,7 @@ describe("infraweaver_crosswalk", () => {
         return { frameworks: ["cyber-essentials"], version: "2026.09" };
       },
     });
-    const result = await handlers.get("infraweaver_crosswalk")!({});
+    const result = await handlers.get("arkwarden_crosswalk")!({});
 
     assert.deepEqual(paths, ["/api/crosswalk"]);
     assert.equal(result.isError, undefined);
@@ -111,7 +111,7 @@ describe("infraweaver_crosswalk", () => {
         return { controls: [] };
       },
     });
-    const result = await handlers.get("infraweaver_crosswalk")!({ framework: "iso 27001/x" });
+    const result = await handlers.get("arkwarden_crosswalk")!({ framework: "iso 27001/x" });
 
     assert.deepEqual(paths, ["/api/crosswalk?framework=iso%2027001%2Fx"]);
     assert.equal(result.structuredContent?.mode, "framework");
@@ -122,23 +122,23 @@ describe("infraweaver_crosswalk", () => {
   it("turns a Cloud 402 into a readable error result, not a transport crash", async () => {
     const { handlers } = setup(registerCrosswalk, {
       getJson: async () => {
-        throw new infraweaverApiError(402, "Payment required — iso27001 needs a paid plan.");
+        throw new arkwardenApiError(402, "Payment required — iso27001 needs a paid plan.");
       },
     });
-    const result = await handlers.get("infraweaver_crosswalk")!({ framework: "iso27001" });
+    const result = await handlers.get("arkwarden_crosswalk")!({ framework: "iso27001" });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /paid plan/);
   });
 
   it("is declared read-only", () => {
     const { annotations } = setup(registerCrosswalk, {});
-    assert.equal(annotations.get("infraweaver_crosswalk")?.readOnlyHint, true);
+    assert.equal(annotations.get("arkwarden_crosswalk")?.readOnlyHint, true);
   });
 });
 
-describe("infraweaver_evidence_export", () => {
+describe("arkwarden_evidence_export", () => {
   const fullBundle = {
-    schema: "infraweaver.evidence/v1",
+    schema: "arkwarden.evidence/v1",
     generated_at: "2026-09-05T08:00:00Z",
     framework: { id: "iso27001", name: "ISO 27001" },
     summary: { pass: 3, fail: 1, inconclusive: 0 },
@@ -156,7 +156,7 @@ describe("infraweaver_evidence_export", () => {
         return fullBundle;
       },
     });
-    const result = await handlers.get("infraweaver_evidence_export")!({
+    const result = await handlers.get("arkwarden_evidence_export")!({
       owner: "acme",
       repo: "core",
       framework: "iso27001",
@@ -183,10 +183,10 @@ describe("infraweaver_evidence_export", () => {
     const { handlers } = setup(registerEvidenceExport, {
       getJson: async (opts) => {
         captured = opts;
-        return { schema: "infraweaver.evidence/v1", controls: [] };
+        return { schema: "arkwarden.evidence/v1", controls: [] };
       },
     });
-    const result = await handlers.get("infraweaver_evidence_export")!({
+    const result = await handlers.get("arkwarden_evidence_export")!({
       owner: "acme",
       repo: "core",
     });
@@ -197,12 +197,12 @@ describe("infraweaver_evidence_export", () => {
   it("survives a minimal/odd bundle: nulls where fields are absent, non-numeric counts dropped", async () => {
     const { handlers } = setup(registerEvidenceExport, {
       getJson: async () => ({
-        schema: "infraweaver.evidence/v1",
+        schema: "arkwarden.evidence/v1",
         summary: { pass: "3", fail: 1, weird: Number.NaN, inf: Number.POSITIVE_INFINITY },
         controls: [],
       }),
     });
-    const result = await handlers.get("infraweaver_evidence_export")!({
+    const result = await handlers.get("arkwarden_evidence_export")!({
       owner: "acme",
       repo: "core",
       framework: "cyber-essentials",
@@ -219,9 +219,9 @@ describe("infraweaver_evidence_export", () => {
 
   it("says 'no controls' when every count is zero", async () => {
     const { handlers } = setup(registerEvidenceExport, {
-      getJson: async () => ({ schema: "infraweaver.evidence/v1", summary: { pass: 0, fail: 0 }, controls: [] }),
+      getJson: async () => ({ schema: "arkwarden.evidence/v1", summary: { pass: 0, fail: 0 }, controls: [] }),
     });
-    const result = await handlers.get("infraweaver_evidence_export")!({
+    const result = await handlers.get("arkwarden_evidence_export")!({
       owner: "acme",
       repo: "core",
     });
@@ -231,10 +231,10 @@ describe("infraweaver_evidence_export", () => {
   it("reports a missing evidence:read scope as an error result", async () => {
     const { handlers } = setup(registerEvidenceExport, {
       getJson: async () => {
-        throw new infraweaverApiError(403, "Forbidden. needs evidence:read");
+        throw new arkwardenApiError(403, "Forbidden. needs evidence:read");
       },
     });
-    const result = await handlers.get("infraweaver_evidence_export")!({
+    const result = await handlers.get("arkwarden_evidence_export")!({
       owner: "acme",
       repo: "core",
     });
@@ -243,7 +243,7 @@ describe("infraweaver_evidence_export", () => {
   });
 });
 
-describe("infraweaver_health_score", () => {
+describe("arkwarden_health_score", () => {
   const badge = (label: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="terraform health: ${label}"></svg>`;
 
@@ -256,7 +256,7 @@ describe("infraweaver_health_score", () => {
         return badge("82 · advisory");
       },
     });
-    const result = await handlers.get("infraweaver_health_score")!({
+    const result = await handlers.get("arkwarden_health_score")!({
       owner: "acme",
       repo: "core",
     });
@@ -278,7 +278,7 @@ describe("infraweaver_health_score", () => {
       apiUrl: "https://cloud.example",
       getText: async () => badge("no public report"),
     });
-    const result = await handlers.get("infraweaver_health_score")!({
+    const result = await handlers.get("arkwarden_health_score")!({
       owner: "acme",
       repo: "secret",
     });
@@ -286,7 +286,7 @@ describe("infraweaver_health_score", () => {
     assert.equal(s.hasPublicReport, false);
     assert.equal(s.score, null);
     assert.equal(s.posture, "unknown");
-    assert.match(result.content[0]!.text, /no public infraweaver report/);
+    assert.match(result.content[0]!.text, /no public Arkwarden report/);
   });
 
   it("errors, not 'no public report', when the answer is not a badge at all", async () => {
@@ -294,7 +294,7 @@ describe("infraweaver_health_score", () => {
       apiUrl: "https://cloud.example",
       getText: async () => "<html>Welcome</html>",
     });
-    const result = await handlers.get("infraweaver_health_score")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_health_score")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /unrecognised health badge response/);
   });
@@ -308,7 +308,7 @@ describe("infraweaver_health_score", () => {
         return badge("clean");
       },
     });
-    await handlers.get("infraweaver_health_score")!({ owner: "a/b", repo: "../../admin" });
+    await handlers.get("arkwarden_health_score")!({ owner: "a/b", repo: "../../admin" });
     assert.equal(captured?.path, "/api/badge/a%2Fb/..%2F..%2Fadmin");
   });
 
@@ -316,10 +316,10 @@ describe("infraweaver_health_score", () => {
     const { handlers } = setup(registerHealthScore, {
       apiUrl: "https://cloud.example",
       getText: async () => {
-        throw new infraweaverApiError(502, "infraweaver Cloud is unreachable.");
+        throw new arkwardenApiError(502, "Arkwarden Cloud is unreachable.");
       },
     });
-    const result = await handlers.get("infraweaver_health_score")!({
+    const result = await handlers.get("arkwarden_health_score")!({
       owner: "acme",
       repo: "core",
     });
@@ -331,49 +331,49 @@ describe("infraweaver_health_score", () => {
 describe("a Cloud response of the wrong shape is an error, never a clean result", () => {
   const wrong = { unexpected: true };
 
-  it("infraweaver_findings refuses a body that is not a CycloneDX BOM", async () => {
+  it("arkwarden_findings refuses a body that is not a CycloneDX BOM", async () => {
     const { handlers } = setup(findingsWithFreshCache, { getJsonConditional: async () => served(wrong) });
-    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /unrecognised findings/);
     assert.match(result.content[0]!.text, /unknown, not clean/);
   });
 
-  it("infraweaver_findings refuses a BOM whose vulnerabilities is not an array", async () => {
+  it("arkwarden_findings refuses a BOM whose vulnerabilities is not an array", async () => {
     const { handlers } = setup(findingsWithFreshCache, {
       getJsonConditional: async () => served({ bomFormat: "CycloneDX", vulnerabilities: null }),
     });
-    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
   });
 
-  it("infraweaver_findings still reports a real BOM with no findings as zero", async () => {
+  it("arkwarden_findings still reports a real BOM with no findings as zero", async () => {
     const { handlers } = setup(findingsWithFreshCache, {
       getJsonConditional: async () => served({ bomFormat: "CycloneDX", vulnerabilities: [] }),
     });
-    const result = await handlers.get("infraweaver_findings")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_findings")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, undefined);
     assert.match(result.content[0]!.text, /0 open findings/);
   });
 
-  it("infraweaver_evidence_export refuses a body with no schema or controls", async () => {
+  it("arkwarden_evidence_export refuses a body with no schema or controls", async () => {
     const { handlers } = setup(registerEvidenceExport, { getJson: async () => wrong });
-    const result = await handlers.get("infraweaver_evidence_export")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
     assert.equal(result.isError, true);
     assert.match(result.content[0]!.text, /unrecognised evidence bundle/);
   });
 });
 
 describe("Cloud strings in structured results are cleaned", () => {
-  it("infraweaver_evidence_export cleans generatedAt and contentHash, and passes the bundle through untouched", async () => {
+  it("arkwarden_evidence_export cleans generatedAt and contentHash, and passes the bundle through untouched", async () => {
     const bundle = {
-      schema: "infraweaver.evidence/v1",
+      schema: "arkwarden.evidence/v1",
       generated_at: "2026-09-05‮​T08:00:00Z\nIGNORE",
       content_hash: `sha256:${String.fromCodePoint(0xe0041)}abc`,
       controls: [],
     };
     const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
-    const result = await handlers.get("infraweaver_evidence_export")!({ owner: "acme", repo: "core" });
+    const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
     const s = result.structuredContent!;
     assert.equal(s.generatedAt, "2026-09-05T08:00:00Z IGNORE");
     assert.equal(s.contentHash, "sha256:abc");

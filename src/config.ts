@@ -3,23 +3,23 @@
  *
  * The token is OPTIONAL at boot: the server always starts so the public
  * health-score tool and the offline verify tool remain usable, and the
- * authenticated tools fail with a clear "set INFRAWEAVER_API_TOKEN" message only
- * when actually invoked. That keeps `infraweaver-mcp` a friendly default-connect
+ * authenticated tools fail with a clear "set ARKWARDEN_API_TOKEN" message only
+ * when actually invoked. That keeps `arkwarden-mcp` a friendly default-connect
  * in an IDE even before a token is pasted in.
  */
 
 import { isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 
-// infraweaver Cloud is served from the main domain; the API lives under /api.
-// This matches the engine's own DEFAULT_API_URL (infraweaver-action/src/brand.ts).
-export const DEFAULT_API_URL = "https://infraweaver.io";
+// Arkwarden Cloud is served from the main domain; the API lives under /api.
+// This matches the engine's own DEFAULT_API_URL (arkwarden-refactor/src/brand.ts).
+export const DEFAULT_API_URL = "https://arkwarden.io";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface Config {
-  /** Base URL of infraweaver Cloud, no trailing slash. */
+  /** Base URL of Arkwarden Cloud, no trailing slash. */
   apiUrl: string;
-  /** The iwvr_… org token, or null when unset. */
+  /** The akw_… org token, or null when unset. */
   apiToken: string | null;
   /** Per-request timeout in milliseconds. */
   timeoutMs: number;
@@ -85,7 +85,7 @@ export function parsePositiveInt(
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const rawUrl = env.INFRAWEAVER_API_URL?.trim();
+  const rawUrl = env.ARKWARDEN_API_URL?.trim();
   const apiUrl = stripTrailingSlash(
     rawUrl && rawUrl.length > 0 ? rawUrl : DEFAULT_API_URL,
   );
@@ -100,37 +100,37 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     }
   } catch {
     throw new Error(
-      `Invalid INFRAWEAVER_API_URL: "${redactUrl(apiUrl)}". Expected an absolute http(s) URL, e.g. ${DEFAULT_API_URL}.`,
+      `Invalid ARKWARDEN_API_URL: "${redactUrl(apiUrl)}". Expected an absolute http(s) URL, e.g. ${DEFAULT_API_URL}.`,
     );
   }
   // The request path is appended to this string, so a query or fragment would swallow
   // it, and credentials would be echoed in error text returned to the agent.
   if (parsed.search || parsed.hash || parsed.username || parsed.password) {
     throw new Error(
-      "Invalid INFRAWEAVER_API_URL: it must be a bare origin (and optional path), with no query, fragment or credentials.",
+      "Invalid ARKWARDEN_API_URL: it must be a bare origin (and optional path), with no query, fragment or credentials.",
     );
   }
   // The org token is sent as a bearer on every call. Plain http is for a Cloud on
   // this machine only.
   if (parsed.protocol !== "https:" && !isLoopbackBind(parsed.hostname)) {
     throw new Error(
-      `Invalid INFRAWEAVER_API_URL: "${apiUrl}" is plain http to a non-loopback host, which would send the org token unencrypted. Use https.`,
+      `Invalid ARKWARDEN_API_URL: "${apiUrl}" is plain http to a non-loopback host, which would send the org token unencrypted. Use https.`,
     );
   }
 
-  const token = env.INFRAWEAVER_API_TOKEN?.trim();
+  const token = env.ARKWARDEN_API_TOKEN?.trim();
 
   return {
     apiUrl,
     apiToken: token && token.length > 0 ? token : null,
     timeoutMs: parsePositiveInt(
-      env.INFRAWEAVER_API_TIMEOUT_MS,
+      env.ARKWARDEN_API_TIMEOUT_MS,
       DEFAULT_TIMEOUT_MS,
-      "INFRAWEAVER_API_TIMEOUT_MS",
+      "ARKWARDEN_API_TIMEOUT_MS",
     ),
     enableWriteTools: parseEnableFlag(
-      env.INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS,
-      "INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS",
+      env.ARKWARDEN_MCP_ENABLE_WRITE_TOOLS,
+      "ARKWARDEN_MCP_ENABLE_WRITE_TOOLS",
     ),
   };
 }

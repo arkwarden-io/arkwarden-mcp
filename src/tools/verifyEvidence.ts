@@ -1,9 +1,9 @@
 /**
- * infraweaver_verify_evidence — verify an evidence bundle's integrity + signature
+ * arkwarden_verify_evidence — verify an evidence bundle's integrity + signature
  * entirely OFFLINE. No network, no token: it recomputes the content hash and
  * checks the embedded Ed25519 signature against the bundle's embedded public key.
  *
- * Pair it with infraweaver_evidence_export: export a bundle, then prove it wasn't
+ * Pair it with arkwarden_evidence_export: export a bundle, then prove it wasn't
  * tampered with — the same guarantee the Cloud `/verify` page gives an auditor.
  *
  * SCOPE — this verifies CLOUD bundles only. There are two signing schemes:
@@ -20,7 +20,7 @@
  * FAILURE that reads like a tampered artefact. It isn't one — it is the wrong
  * verifier. `detachedSignatureNote` below says so in the tool's own output, because
  * that failure message is the only place the auditor is looking. Engine bundles are
- * verified with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>`
+ * verified with `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>`
  * (@arkwarden-io/attest), never here.
  */
 
@@ -39,7 +39,7 @@ const outputShape = {
   verified: z
     .boolean()
     .describe(
-      "Authentic and intact: integrityVerified AND provenanceConfirmed is true (the key matches a pin in INFRAWEAVER_EVIDENCE_FINGERPRINTS, or a published infraweaver pin once the server ships one; it ships none yet). False for a bundle anyone could have signed with their own key, for unsigned bundles, and when the only match is the per-call expectedFingerprint.",
+      "Authentic and intact: integrityVerified AND provenanceConfirmed is true (the key matches a pin in ARKWARDEN_EVIDENCE_FINGERPRINTS, or a published Arkwarden pin once the server ships one; it ships none yet). False for a bundle anyone could have signed with their own key, for unsigned bundles, and when the only match is the per-call expectedFingerprint.",
     ),
   integrityVerified: z
     .boolean()
@@ -52,13 +52,13 @@ const outputShape = {
     .boolean()
     .nullable()
     .describe(
-      "true only when the key's fingerprint matches one set in INFRAWEAVER_EVIDENCE_FINGERPRINTS (the server ships no published infraweaver pin yet); false when it matches no pin, or ONLY the caller's expectedFingerprint (see pinSource); null when no pin exists at all.",
+      "true only when the key's fingerprint matches one set in ARKWARDEN_EVIDENCE_FINGERPRINTS (the server ships no published Arkwarden pin yet); false when it matches no pin, or ONLY the caller's expectedFingerprint (see pinSource); null when no pin exists at all.",
     ),
   pinSource: z
     .enum(["builtin", "env", "caller"])
     .nullable()
     .describe(
-      "Which pin matched the key: the published infraweaver pins (none ship yet), the operator's INFRAWEAVER_EVIDENCE_FINGERPRINTS, or only the per-call expectedFingerprint (\"caller\" — a key match, not infraweaver provenance). Null when nothing matched.",
+      "Which pin matched the key: the published Arkwarden pins (none ship yet), the operator's ARKWARDEN_EVIDENCE_FINGERPRINTS, or only the per-call expectedFingerprint (\"caller\" — a key match, not Arkwarden provenance). Null when nothing matched.",
     ),
   contentHash: z.string().nullable(),
   recomputedHash: z.string(),
@@ -78,7 +78,7 @@ const outputShape = {
       fingerprintSha256: z
         .string()
         .describe(
-          "The fingerprint DERIVED from the embedded key (sha256 of its SPKI DER) — compare this one to infraweaver's published key.",
+          "The fingerprint DERIVED from the embedded key (sha256 of its SPKI DER) — compare this one to Arkwarden's published key.",
         ),
       claimedFingerprintSha256: z
         .string()
@@ -95,13 +95,13 @@ const inputShape = {
   bundle: z
     .union([z.string(), z.record(z.string(), z.unknown())])
     .describe(
-      "The evidence bundle to verify — either the JSON object (as returned by infraweaver_evidence_export under `bundle`) or its raw JSON string.",
+      "The evidence bundle to verify — either the JSON object (as returned by arkwarden_evidence_export under `bundle`) or its raw JSON string.",
     ),
   expectedFingerprint: z
     .string()
     .optional()
     .describe(
-      "An SPKI sha256 fingerprint to check the signing key against. EXTENDS the server's published pins (none ship yet) and the INFRAWEAVER_EVIDENCE_FINGERPRINTS env allow-list, but a match on this argument ALONE is reported as matching the fingerprint you supplied (pinSource \"caller\"), not as infraweaver provenance — provenanceConfirmed stays false.",
+      "An SPKI sha256 fingerprint to check the signing key against. EXTENDS the server's published pins (none ship yet) and the ARKWARDEN_EVIDENCE_FINGERPRINTS env allow-list, but a match on this argument ALONE is reported as matching the fingerprint you supplied (pinSource \"caller\"), not as Arkwarden provenance — provenanceConfirmed stays false.",
     ),
 } as const;
 
@@ -125,11 +125,11 @@ function detachedSignatureNote(bundle: Record<string, unknown>): string {
   const fileName = cleanText(s.detached_signature, 80).replace(/`/g, "'");
   return (
     " POSSIBLY THE WRONG VERIFIER: this bundle carries `signature.detached_signature`, so it may be an" +
-    " infraweaver ENGINE bundle (the GitHub Action / CLI), whose Ed25519 signature is DETACHED —" +
+    " Arkwarden ENGINE bundle (the GitHub Action / CLI), whose Ed25519 signature is DETACHED —" +
     " it covers the artefact FILE's exact bytes and lives in a sibling file (this bundle names" +
     ` \`${fileName}\`). This tool verifies CLOUD bundles, whose signature is embedded` +
     " and covers the `content_hash` string, so it cannot check an engine bundle at all. If this is one," +
-    " verify it with `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` instead; the field" +
+    " verify it with `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>` instead; the field" +
     " itself is unverified and proves nothing about who produced the bundle."
   );
 }
@@ -183,7 +183,7 @@ function pinSourceOf(
 
 /** Pinned fingerprints from the environment (comma/space separated), if any. */
 function envFingerprints(): string[] {
-  return (process.env.INFRAWEAVER_EVIDENCE_FINGERPRINTS ?? "")
+  return (process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS ?? "")
     .split(/[,\s]+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
@@ -191,28 +191,28 @@ function envFingerprints(): string[] {
 
 export function registerVerifyEvidence(server: McpServer): void {
   server.registerTool(
-    "infraweaver_verify_evidence",
+    "arkwarden_verify_evidence",
     {
-      title: "infraweaver: verify evidence (offline)",
+      title: "arkwarden: verify evidence (offline)",
       description:
-        "Verify a infraweaver CLOUD evidence bundle offline: recompute its content hash and check the embedded " +
+        "Verify an Arkwarden CLOUD evidence bundle offline: recompute its content hash and check the embedded " +
         "Ed25519 signature — no network, no token. IMPORTANT: a valid signature only proves the bundle " +
         "was signed by whatever key it embeds. provenanceConfirmed is true only when the key matches a " +
-        "pin the operator set in INFRAWEAVER_EVIDENCE_FINGERPRINTS (the server ships no published pin yet). " +
+        "pin the operator set in ARKWARDEN_EVIDENCE_FINGERPRINTS (the server ships no published pin yet). " +
         "expectedFingerprint checks the key against a fingerprint YOU supply; a match on it alone is " +
-        "reported as such (pinSource \"caller\"), never as infraweaver provenance. " +
+        "reported as such (pinSource \"caller\"), never as Arkwarden provenance. " +
         "`verified` is true only for an AUTHENTIC bundle (intact AND the key matches a pin); `integrityVerified` is intact-but-unattributed, " +
         "which is all a self-signed bundle can reach. A bundle whose fingerprint claim is not its key's own never verifies. " +
-        "SCOPE: this handles bundles from infraweaver_evidence_export / the Cloud, whose signature is EMBEDDED " +
-        "and covers the content_hash string. A bundle from the infraweaver ENGINE (the GitHub Action / CLI) is " +
+        "SCOPE: this handles bundles from arkwarden_evidence_export / the Cloud, whose signature is EMBEDDED " +
+        "and covers the content_hash string. A bundle from the Arkwarden ENGINE (the GitHub Action / CLI) is " +
         "signed under a different scheme — a DETACHED .sig over the file's exact bytes — and cannot be verified " +
-        "here; use `infraweaver verify-evidence <bundle> <bundle>.sig <pubkey>` for those.",
+        "here; use `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>` for those.",
       inputSchema: z.object(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     guard(
-      "infraweaver_verify_evidence",
+      "arkwarden_verify_evidence",
       async ({ bundle, expectedFingerprint }) => {
         let parsed: Record<string, unknown>;
         if (typeof bundle === "string") {
@@ -238,7 +238,7 @@ export function registerVerifyEvidence(server: McpServer): void {
 
         // Built-in published pins first, then the env allow-list, then the per-call
         // argument — all three EXTEND the pin set (none replaces the others), so a
-        // zero-config caller still benefits from the baked-in infraweaver fingerprints.
+        // zero-config caller still benefits from the baked-in Arkwarden fingerprints.
         const sources: Array<[PinSource, string[]]> = [
           ["builtin", [...DEFAULT_EVIDENCE_FINGERPRINTS]],
           ["env", envFingerprints()],
@@ -247,11 +247,11 @@ export function registerVerifyEvidence(server: McpServer): void {
         const pinnedFingerprints = sources.flatMap(([, pins]) => pins);
         const result = cleanVerification(verifyEvidenceBundle(parsed, { pinnedFingerprints }));
 
-        // Only a built-in or operator-configured pin is infraweaver provenance.
+        // Only a built-in or operator-configured pin is Arkwarden provenance.
         // `expectedFingerprint` arrives in the same call as the bundle — whoever
         // (or whatever prompt) chose the bundle can choose it too — so a match on
         // it alone proves "signed by the key you named", not "signed by
-        // infraweaver", and must not read as AUTHENTIC.
+        // arkwarden", and must not read as AUTHENTIC.
         const pinSource =
           result.provenanceConfirmed === true
             ? pinSourceOf(parsed, sources)
@@ -267,11 +267,11 @@ export function registerVerifyEvidence(server: McpServer): void {
               : result.signature?.fingerprintMatches === false
                 ? "FAILED — the bundle's fingerprint claim is not the fingerprint of its embedded key, so it is forged or corrupt. The fingerprint reported here is derived from the key."
                 : callerOnly
-                  ? "MATCHES THE SUPPLIED FINGERPRINT — hash intact, signature valid, and the key matches the expectedFingerprint the caller supplied. That is NOT a published infraweaver pin: whether it is infraweaver's key depends entirely on where that fingerprint came from, so provenanceConfirmed stays false."
+                  ? "MATCHES THE SUPPLIED FINGERPRINT — hash intact, signature valid, and the key matches the expectedFingerprint the caller supplied. That is NOT a published Arkwarden pin: whether it is Arkwarden's key depends entirely on where that fingerprint came from, so provenanceConfirmed stays false."
                   : result.provenanceConfirmed === true
-                    ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned infraweaver key."
+                    ? "AUTHENTIC — hash intact, signature valid, and fingerprint matches a pinned Arkwarden key."
                     : result.provenanceConfirmed === false
-                      ? "UNTRUSTED — signature is valid but the key is NOT a pinned infraweaver key."
+                      ? "UNTRUSTED — signature is valid but the key is NOT a pinned Arkwarden key."
                       : "SIGNED, PROVENANCE UNCONFIRMED — hash intact and signature valid against its own embedded key, so `verified` is false: anyone could have produced this bundle, and authenticity is NOT proven (no pinned fingerprint).";
         const detail =
           result.issues.length > 0 ? ` Issues: ${result.issues.join(" ")}` : "";

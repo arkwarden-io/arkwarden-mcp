@@ -43,7 +43,7 @@ revision*. We are on both, as of 2026-09-05.
 | Multi Round-Trip Requests replace server-initiated requests | No impact — we never initiate |
 | Tasks moved to the `io.modelcontextprotocol/tasks` extension | No impact — fast reads only |
 | **Deprecated:** Roots, Sampling, Logging (12-month window) | No impact — none used |
-| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — static bearer token: on the HTTP transport, the caller's own infraweaver token (see Authentication below) |
+| **Deprecated:** OAuth Dynamic Client Registration, in favour of CIMD | No impact — static bearer token: on the HTTP transport, the caller's own Arkwarden token (see Authentication below) |
 
 Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
 
@@ -75,8 +75,8 @@ Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
 
 ## Authentication
 
-- **HTTP transport:** the `Authorization: Bearer iwvr_…` header on `/mcp` is the caller's
-  own infraweaver token. The gate checks the scheme and the token's shape, answers `401`
+- **HTTP transport:** the `Authorization: Bearer akw_…` header on `/mcp` is the caller's
+  own Arkwarden token. The gate checks the scheme and the token's shape, answers `401`
   (JSON-RPC error `-32001`, `WWW-Authenticate: Bearer`) otherwise — before the body is read
   — and hands the token to the per-request server factory (`req.auth` → the SDK's
   `authInfo`). That server asks the Cloud with that token and no other. The server holds no
@@ -84,7 +84,7 @@ Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
   spec's OAuth authorization flow; the token is opaque to the SDK, which does no
   verification of it, and the Cloud is what accepts or rejects it.
 - **stdio transport:** one local user, so the token configured in
-  `INFRAWEAVER_API_TOKEN` is used, as before.
+  `ARKWARDEN_API_TOKEN` is used, as before.
 - Per-request servers share nothing but the findings cache, whose key starts with a hash of
   the Cloud URL and the caller's token. Tokens are never logged or echoed.
 
@@ -96,8 +96,8 @@ Things worth not regressing:
   as a human-readable text summary; `test/httpApp.test.ts` asserts both over the
   wire for every registered tool.
 - **Every tool carries annotations** (`readOnlyHint`, `openWorldHint`, and
-  `destructiveHint` on the one write tool, `infraweaver_remediate`, which is only
-  registered, and so only listed, when `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS` is set).
+  `destructiveHint` on the one write tool, `arkwarden_remediate`, which is only
+  registered, and so only listed, when `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS` is set).
 - **Tool order is deterministic** — fixed registration order in
   `src/tools/index.ts`. Keep it stable; append new tools at the end of their
   group rather than inserting.

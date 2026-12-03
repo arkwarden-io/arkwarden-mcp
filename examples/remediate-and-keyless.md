@@ -1,15 +1,15 @@
 # Examples: remediate loop + signed evidence bundle verification
 
-Two flows the Infraweaver MCP server enables from your IDE agent.
+Two flows the Arkwarden MCP server enables from your IDE agent.
 
 ## 1. Close the loop — find → fix → track
 
-`infraweaver_remediate` is the IDE-native version of the dashboard **Remediate**
+`arkwarden_remediate` is the IDE-native version of the dashboard **Remediate**
 button. It is **off by default** and not even listed to the agent: start the server
-with `INFRAWEAVER_MCP_ENABLE_WRITE_TOOLS=1` to turn it on (for example, add it to the
+with `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1` to turn it on (for example, add it to the
 `env` block of your `mcp.json`). It needs an org token with the **`remediate:write`** scope (human-minted
 tokens carry it; re-mint an older token if it predates the scope) and the
-Infraweaver GitHub App installed on the org. It opens **one PR per concern for a
+Arkwarden GitHub App installed on the org. It opens **one PR per concern for a
 human to review — it never merges**.
 
 Ask your agent naturally:
@@ -21,18 +21,18 @@ Under the hood the agent chains three tools:
 
 ```jsonc
 // 1) pick targets
-infraweaver_findings   { "owner": "acme", "repo": "platform-core", "minSeverity": "critical" }
+arkwarden_findings   { "owner": "acme", "repo": "platform-core", "minSeverity": "critical" }
 //    → findings[].concernId, e.g. "trivy:AVD-AWS-0088:main.tf:12"
 
 // 2) dispatch a fix run (server re-selects remediable targets; never trusts the list)
-infraweaver_remediate  { "owner": "acme", "repo": "platform-core",
+arkwarden_remediate  { "owner": "acme", "repo": "platform-core",
                        "concernIds": ["trivy:AVD-AWS-0088:main.tf:12"] }
 //    → { "remediationId": "…", "state": "requested", "count": 1 }
 
 // 3) poll until terminal
-infraweaver_remediation_status { "owner": "acme", "repo": "platform-core",
+arkwarden_remediation_status { "owner": "acme", "repo": "platform-core",
                                "remediationId": "…" }
-//    → { "state": "open", "prNumber": 481, "branch": "infraweaver/remediate-…",
+//    → { "state": "open", "prNumber": 481, "branch": "arkwarden/remediate-…",
 //        "terminal": false }
 ```
 
@@ -41,29 +41,29 @@ Lifecycle: `requested → dispatched → open` (PR) `→ merged | closed`, or
 
 ## 2. Verify a signed evidence bundle
 
-When a run is emitted with `INFRAWEAVER_KEYLESS_SIGNING=true`, the Infraweaver Action
+When a run is emitted with `ARKWARDEN_KEYLESS_SIGNING=true`, the Arkwarden Refactor
 (Refactor and Import alike) writes a flat **evidence bundle** directory: the evidence files,
 `manifest.json`, `SHA256SUMS` (every file by bare name, the manifest included) and
 `SHA256SUMS.sigstore.json`, a Sigstore message signature over the exact bytes of
 `SHA256SUMS`, made with the **workflow's ephemeral OIDC identity** (Fulcio cert + Rekor log).
-`infraweaver_verify_keyless` checks the **certificate identity** rather than a pinned
+`arkwarden_verify_keyless` checks the **certificate identity** rather than a pinned
 fingerprint: no key to distribute. It reads the directory on the machine the stdio server
 runs on (the hosted server does not offer it).
 
 > "Verify the evidence bundle in `./compliance-evidence` came from `acme/platform-core`'s
-> `infraweaver.yml` on the default branch."
+> `arkwarden.yml` on the default branch."
 
 ```jsonc
-infraweaver_verify_keyless {
+arkwarden_verify_keyless {
   "directory":  "./compliance-evidence",
   "repository": "acme/platform-core",
-  "workflow":   ".github/workflows/infraweaver.yml",  // optional: pin the workflow file
+  "workflow":   ".github/workflows/arkwarden.yml",  // optional: pin the workflow file
   "ref":        "refs/heads/main"                     // optional: defaults to refs/heads/main with a workflow
 }
 // → {
 //     "verified": true,
 //     "signatureValid": true,
-//     "identity": "https://github.com/acme/platform-core/.github/workflows/infraweaver.yml@refs/heads/main",
+//     "identity": "https://github.com/acme/platform-core/.github/workflows/arkwarden.yml@refs/heads/main",
 //     "identityMatches": true,
 //     "certificateBound": true,
 //     "manifest": { "kind": "review", "commit": "…", "workflowRunId": "…", … },
@@ -79,4 +79,4 @@ issued for the manifest's commit and workflow run, `manifest.json` is the one th
 and is valid, and every listed file is present with the signed digest and size, with nothing
 else in the directory. A DSSE attestation is refused, and so is anything that is not a
 regular file straight inside the directory (symbolic links, sub-directories, `..`). For the
-classic Ed25519 tier use `infraweaver_verify_evidence` (offline, fingerprint-pinned) instead.
+classic Ed25519 tier use `arkwarden_verify_evidence` (offline, fingerprint-pinned) instead.

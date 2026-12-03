@@ -10,12 +10,12 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { describeApiFailure, infraweaverApiError } from "../src/api/errors.ts";
+import { describeApiFailure, arkwardenApiError } from "../src/api/errors.ts";
 
 describe("describeApiFailure — status → instruction", () => {
   it("400 keeps the Cloud's message and code; falls back to a generic rejection", () => {
     const withBody = describeApiFailure(400, { error: "bad_request", message: "owner is required" }, {});
-    assert.ok(withBody instanceof infraweaverApiError);
+    assert.ok(withBody instanceof arkwardenApiError);
     assert.equal(withBody.status, 400);
     assert.equal(withBody.message, "owner is required");
     assert.equal(withBody.code, "bad_request");
@@ -25,12 +25,12 @@ describe("describeApiFailure — status → instruction", () => {
 
   it("401 always tells the reader where the token comes from", () => {
     const err = describeApiFailure(401, { message: "nope" }, {});
-    assert.match(err.message, /INFRAWEAVER_API_TOKEN/);
+    assert.match(err.message, /ARKWARDEN_API_TOKEN/);
     assert.match(err.message, /Dashboard → Settings → Tokens/);
   });
 
   it("402 names the plan gate, preferring the Cloud's own wording", () => {
-    assert.match(describeApiFailure(402, {}, {}).message, /paid infraweaver plan/);
+    assert.match(describeApiFailure(402, {}, {}).message, /paid Arkwarden plan/);
     assert.equal(
       describeApiFailure(402, { message: "iso27001 needs the crosswalk add-on" }, {}).message,
       "iso27001 needs the crosswalk add-on",
@@ -44,7 +44,7 @@ describe("describeApiFailure — status → instruction", () => {
       { path: "/api/crosswalk?framework=bogus" },
     );
     assert.match(err.message, /Unknown compliance framework/);
-    assert.match(err.message, /infraweaver_crosswalk without a framework id/);
+    assert.match(err.message, /arkwarden_crosswalk without a framework id/);
     assert.doesNotMatch(err.message, /repository/);
   });
 
@@ -103,6 +103,6 @@ describe("describeApiFailure — body parsing", () => {
   it("is an Error with the right name, so a catch can tell it from a transport failure", () => {
     const err = describeApiFailure(500, {}, {});
     assert.ok(err instanceof Error);
-    assert.equal(err.name, "infraweaverApiError");
+    assert.equal(err.name, "arkwardenApiError");
   });
 });

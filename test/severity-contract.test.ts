@@ -39,7 +39,7 @@ const order: readonly string[] = SEVERITY_ORDER;
 const FIX =
   "Either src/tools/findings.ts SEVERITY_ORDER or contracts/report-severity.json changed " +
   "without the other. If the Cloud's vocabulary moved, update the fixture's `wire` from " +
-  "infraweaver-packages/packages/report-contract/src/enums.ts (SEVERITIES) and then the " +
+  "arkwarden-packages/packages/report-contract/src/enums.ts (SEVERITIES) and then the " +
   "constant; if only this server's extras moved, update `local_extras`.";
 
 test("the fixture declares a usable vocabulary", () => {
@@ -90,19 +90,19 @@ test("every wire severity outranks every local extra", () => {
 });
 
 test("the fixture still matches the report-contract package's SEVERITIES", (t) => {
-  // Skips when ../infraweaver-packages isn't checked out (CI, and any consumer
+  // Skips when ../arkwarden-packages isn't checked out (CI, and any consumer
   // who cloned only this repo) — the same honest-limit pattern the workspace's
   // other contract tests use. Local dev is the only place SEVERITIES is edited,
   // so it is the only place this check can run, and the only place it matters.
   const enumsUrl = new URL(
-    "../../infraweaver-packages/packages/report-contract/src/enums.ts",
+    "../../arkwarden-packages/packages/report-contract/src/enums.ts",
     import.meta.url,
   );
   let source: string;
   try {
     source = readFileSync(enumsUrl, "utf8");
   } catch {
-    return siblingMissing(t, "infraweaver-packages is not checked out beside this repo");
+    return siblingMissing(t, "arkwarden-packages is not checked out beside this repo");
   }
 
   const body = source.match(
@@ -111,7 +111,7 @@ test("the fixture still matches the report-contract package's SEVERITIES", (t) =
   assert.ok(
     body,
     "Could not find `export const SEVERITIES = [...] as const;` in " +
-      "infraweaver-packages/packages/report-contract/src/enums.ts. If the declaration was " +
+      "arkwarden-packages/packages/report-contract/src/enums.ts. If the declaration was " +
       "renamed or reshaped this check is now blind — fix the pattern rather than deleting it.",
   );
 

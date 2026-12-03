@@ -41,4 +41,4 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: docker build --tag infraweaver-mcp:ci .
+      - run: docker build --tag arkwarden-mcp:ci .

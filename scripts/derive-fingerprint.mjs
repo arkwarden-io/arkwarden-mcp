@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Derive the SPKI sha256 fingerprint of an evidence-signing key — the exact value
 // the Cloud signer embeds as `signature.fingerprint_sha256` and that
-// infraweaver_verify_evidence pins against.
+// arkwarden_verify_evidence pins against.
 //
 // Usage:
 //   node scripts/derive-fingerprint.mjs <key.pem>       # public OR private PEM

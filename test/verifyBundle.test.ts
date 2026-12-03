@@ -133,7 +133,7 @@ describe("who signed", () => {
 
     // a workflow that is a prefix of the pinned one is not it either
     const longer = acceptingVerifier(
-      signerFacts({ identity: `https://github.com/${REPOSITORY}/.github/workflows/infraweaver.yml.yml@refs/heads/main` }),
+      signerFacts({ identity: `https://github.com/${REPOSITORY}/.github/workflows/arkwarden.yml.yml@refs/heads/main` }),
     );
     assert.equal((await check({ verifier: longer, expected: pinned })).verified, false);
   });
@@ -321,14 +321,14 @@ describe("the files", () => {
       });
       const result = await check();
       assert.equal(result.verified, false, role);
-      assert.match(result.issues.join(" "), /not an infraweaver\/evidence-manifest\/v1 document \(files\.0\.role\)/, role);
+      assert.match(result.issues.join(" "), /not an arkwarden\/evidence-manifest\/v1 document \(files\.0\.role\)/, role);
     }
   });
 
   it("refuses a manifest with an unknown field, another schema, a short commit or a missing field", async () => {
     for (const manifest of [
       { extra: true },
-      { schema: "infraweaver/evidence-manifest/v2" },
+      { schema: "arkwarden/evidence-manifest/v2" },
       { commit: "abc123" },
       { workflow_run_id: "12ab" },
       { kind: "audit" },
@@ -339,7 +339,7 @@ describe("the files", () => {
       const result = await check();
       assert.equal(result.verified, false, JSON.stringify(manifest));
       assert.equal(result.manifest, null);
-      assert.match(result.issues.join(" "), /not an infraweaver\/evidence-manifest\/v1 document/);
+      assert.match(result.issues.join(" "), /not an arkwarden\/evidence-manifest\/v1 document/);
     }
   });
 

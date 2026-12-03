@@ -6,8 +6,8 @@
 import { logger } from "./logger.js";
 
 /**
- * Run a start-up step; if it throws (a bad `INFRAWEAVER_API_URL`, a non-URL entry
- * in `INFRAWEAVER_MCP_ALLOWED_ORIGINS`) log ONE line naming the cause and exit 1,
+ * Run a start-up step; if it throws (a bad `ARKWARDEN_API_URL`, a non-URL entry
+ * in `ARKWARDEN_MCP_ALLOWED_ORIGINS`) log ONE line naming the cause and exit 1,
  * instead of ending in an uncaught exception and a stack trace.
  */
 export function bootOrExit<T>(

@@ -1,7 +1,7 @@
-/** Register every infraweaver tool onto a server instance. */
+/** Register every Arkwarden tool onto a server instance. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { infraweaverClient } from "../api/client.js";
+import type { arkwardenClient } from "../api/client.js";
 import { registerCrosswalk } from "./crosswalk.js";
 import { registerEvidenceExport } from "./evidenceExport.js";
 import { registerFindings } from "./findings.js";
@@ -20,7 +20,7 @@ interface RegisterToolsOptions {
 
 export function registerAllTools(
   server: McpServer,
-  client: infraweaverClient,
+  client: arkwardenClient,
   { enableWriteTools, hosted = false }: RegisterToolsOptions,
 ): void {
   // Authenticated Cloud reads.

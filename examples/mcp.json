@@ -1,11 +1,11 @@
 {
   "mcpServers": {
-    "infraweaver": {
+    "arkwarden": {
       "command": "npx",
-      "args": ["-y", "-p", "@arkwarden/mcp", "infraweaver-mcp"],
+      "args": ["-y", "-p", "@arkwarden/mcp", "arkwarden-mcp"],
       "env": {
-        "INFRAWEAVER_API_TOKEN": "iwvr_your_token_here",
-        "INFRAWEAVER_API_URL": "https://infraweaver.io"
+        "ARKWARDEN_API_TOKEN": "akw_your_token_here",
+        "ARKWARDEN_API_URL": "https://arkwarden.io"
       }
     }
   }

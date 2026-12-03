@@ -19,7 +19,7 @@
  *   - The bearer gate, CORS response headers and the in-flight cap are product
  *     decisions the SDK does not make, and remain plain middleware.
  *
- * Identity: the bearer is the caller's OWN infraweaver token, and it is what each
+ * Identity: the bearer is the caller's OWN Arkwarden token, and it is what each
  * request's server asks the Cloud with. The app holds no token of its own, so a
  * request without one is refused (401) rather than answered under a shared one.
  * A token's shape is not proof of anything, so each new token is put to the Cloud
@@ -49,7 +49,7 @@ import { createServer } from "./server.js";
 import { createTokenVerifier, type TokenVerifierOptions, tokenKey } from "./tokenCheck.js";
 
 /** What a request body may be. Tool calls are small; the largest input is an
- *  evidence bundle handed to `infraweaver_verify_evidence`. */
+ *  evidence bundle handed to `arkwarden_verify_evidence`. */
 const JSON_LIMIT = "4mb";
 
 /** An Express request carrying the caller's token for the Node adapter to forward. */
@@ -172,10 +172,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id: null });
   };
 
-  // The caller's own infraweaver token is the bearer, and is what the Cloud is asked
+  // The caller's own Arkwarden token is the bearer, and is what the Cloud is asked
   // with: there is no token of the server's to fall back on. A request without a
   // well-formed one is refused here, and so is one whose token the Cloud does not
-  // accept, both before its body is read. A made-up `iwvr_` string is well-formed
+  // accept, both before its body is read. A made-up `akw_` string is well-formed
   // and nothing more, so each new token is put to the Cloud once and the answer is
   // kept briefly (`tokenCheck.ts`), with each address limited in how many new tokens it may try. When the Cloud cannot be asked the request is
   // refused 503: an outage fails closed, it never serves on trust. Registered on the
@@ -184,9 +184,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // server factory below; a refusal never says what was presented.
   app.use("/mcp", async (req, res, next) => {
     const token = bearerToken(req.headers.authorization);
-    const challenge = { "WWW-Authenticate": 'Bearer realm="infraweaver-mcp"' };
+    const challenge = { "WWW-Authenticate": 'Bearer realm="arkwarden-mcp"' };
     if (token === null) {
-      refuse(res, 401, -32001, "Unauthorized: send your own infraweaver token (iwvr_…) as the bearer.", challenge);
+      refuse(res, 401, -32001, "Unauthorized: send your own Arkwarden token (akw_…) as the bearer.", challenge);
       return;
     }
     // Counted by the socket's address, or, behind that many trusted proxies, by the
@@ -198,7 +198,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         res,
         401,
         -32001,
-        "Unauthorized: infraweaver Cloud did not accept the token you sent. Send a valid iwvr_… token (Dashboard → Settings → Tokens) as the bearer.",
+        "Unauthorized: Arkwarden Cloud did not accept the token you sent. Send a valid akw_… token (Dashboard → Settings → Tokens) as the bearer.",
         challenge,
       );
       return;
@@ -208,7 +208,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         res,
         503,
         -32000,
-        "Cannot confirm your token: infraweaver Cloud is not answering. Nothing was run; try again shortly.",
+        "Cannot confirm your token: Arkwarden Cloud is not answering. Nothing was run; try again shortly.",
         { "Retry-After": "5" },
       );
       return;
@@ -227,7 +227,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       refuse(res, 503, -32000, "Server at capacity; try again later.", { "Retry-After": "2" });
       return;
     }
-    (req as AuthedRequest).auth = { token, clientId: "infraweaver-token", scopes: [] };
+    (req as AuthedRequest).auth = { token, clientId: "arkwarden-token", scopes: [] };
     next();
   });
 
@@ -235,7 +235,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // Says nothing about configuration: an unauthenticated caller learns only that
   // the process is up.
   sdkApp.get("/healthz", (_req, res) => {
-    res.json({ status: "ok", service: "infraweaver-mcp" });
+    res.json({ status: "ok", service: "arkwarden-mcp" });
   });
 
   // Cap simultaneous in-flight requests so a flood can't exhaust memory. With

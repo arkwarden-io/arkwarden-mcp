@@ -28,15 +28,15 @@ const config = {
 };
 
 /** Two different callers' tokens, and one the Cloud rejects. */
-const TOKEN_A = "iwvr_clientA_0123456789abcdef";
-const TOKEN_B = "iwvr_clientB_fedcba9876543210";
-const TOKEN_REJECTED = "iwvr_rejected_aaaaaaaaaaaaaaaa";
+const TOKEN_A = "akw_clientA_0123456789abcdef";
+const TOKEN_B = "akw_clientB_fedcba9876543210";
+const TOKEN_REJECTED = "akw_rejected_aaaaaaaaaaaaaaaa";
 /** A well-formed token the Cloud has never heard of: the gate must refuse it. */
-const TOKEN_UNKNOWN = "iwvr_unknown_bbbbbbbbbbbbbbbb";
+const TOKEN_UNKNOWN = "akw_unknown_bbbbbbbbbbbbbbbb";
 /** A real token minted with one narrow scope and no `read`: whoami needs no scope, so it is valid. */
-const TOKEN_NO_READ = "iwvr_noreadscope_cccccccccccc";
+const TOKEN_NO_READ = "akw_noreadscope_cccccccccccc";
 /** What the server's own config holds in one test: it must never be used. */
-const TOKEN_SERVER = "iwvr_serverown_zzzzzzzzzzzzzzzz";
+const TOKEN_SERVER = "akw_serverown_zzzzzzzzzzzzzzzz";
 
 function bearer(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
@@ -113,17 +113,17 @@ async function connect(
 
 /**
  * What a hosted server lists with write tools off, which is the default. It does not list
- * infraweaver_verify_keyless: that tool reads a directory of the machine the server runs on, which a
+ * arkwarden_verify_keyless: that tool reads a directory of the machine the server runs on, which a
  * remote caller must not be able to name.
  */
 const ALL_TOOLS = [
-  "infraweaver_crosswalk",
-  "infraweaver_evidence_export",
-  "infraweaver_findings",
-  "infraweaver_health_score",
-  "infraweaver_remediation_status",
-  "infraweaver_run_context",
-  "infraweaver_verify_evidence",
+  "arkwarden_crosswalk",
+  "arkwarden_evidence_export",
+  "arkwarden_findings",
+  "arkwarden_health_score",
+  "arkwarden_remediation_status",
+  "arkwarden_run_context",
+  "arkwarden_verify_evidence",
 ];
 
 describe("healthz", () => {
@@ -131,13 +131,13 @@ describe("healthz", () => {
     const { url } = await start();
     const res = await fetch(`${url}/healthz`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { status: "ok", service: "infraweaver-mcp" });
+    assert.deepEqual(await res.json(), { status: "ok", service: "arkwarden-mcp" });
   });
 
   it("does not tell an unauthenticated caller whether an org token is configured", async () => {
-    const { url } = await start({ config: { ...config, apiToken: "iwvr_real" } });
+    const { url } = await start({ config: { ...config, apiToken: "akw_real" } });
     const body = (await (await fetch(`${url}/healthz`)).json()) as Record<string, unknown>;
-    assert.deepEqual(body, { status: "ok", service: "infraweaver-mcp" });
+    assert.deepEqual(body, { status: "ok", service: "arkwarden-mcp" });
   });
 
   it("stays reachable on the loopback names when ALLOWED_HOSTS names only the public host", async () => {
@@ -173,7 +173,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
     const client = await connect(url);
     try {
       const { tools } = await client.listTools();
-      assert.ok(!tools.some((t) => t.name === "infraweaver_verify_keyless"));
+      assert.ok(!tools.some((t) => t.name === "arkwarden_verify_keyless"));
     } finally {
       await client.close();
     }
@@ -184,7 +184,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
     const client = await connect(url);
     try {
       const { tools } = await client.listTools();
-      assert.ok(!tools.some((t) => t.name === "infraweaver_remediate"));
+      assert.ok(!tools.some((t) => t.name === "arkwarden_remediate"));
     } finally {
       await client.close();
     }
@@ -197,7 +197,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
       const { tools } = await client.listTools();
       assert.deepEqual(
         tools.map((t) => t.name).sort(),
-        [...ALL_TOOLS, "infraweaver_remediate"].sort(),
+        [...ALL_TOOLS, "arkwarden_remediate"].sort(),
       );
     } finally {
       await client.close();
@@ -210,7 +210,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
     try {
       const result = await client
         .callTool({
-          name: "infraweaver_remediate",
+          name: "arkwarden_remediate",
           arguments: { owner: "acme", repo: "core", concernIds: ["c1"] },
         })
         .catch((e: unknown) => e);
@@ -227,7 +227,7 @@ describe("/mcp — the 2026-07-28 surface", () => {
     const client = await connect(url);
     try {
       const result = await client.callTool({
-        name: "infraweaver_verify_evidence",
+        name: "arkwarden_verify_evidence",
         arguments: { bundle: { schema: "x", org: "acme" } },
       });
       assert.equal(result.isError, undefined);
@@ -338,7 +338,7 @@ describe("bearer gate", () => {
     const attempts: Record<string, string>[] = [
       {},
       { authorization: "Bearer wrong-token" },
-      { authorization: "Bearer iwvr_short" },
+      { authorization: "Bearer akw_short" },
       { authorization: `Basic ${TOKEN_A}` },
       { authorization: TOKEN_A },
     ];
@@ -515,7 +515,7 @@ describe("DNS-rebinding protection on any loopback bind", () => {
   });
 });
 
-describe("INFRAWEAVER_MCP_ALLOWED_HOSTS entries", () => {
+describe("ARKWARDEN_MCP_ALLOWED_HOSTS entries", () => {
   // The SDK compares hostnames only; a `host:port` entry used to 403 everything.
   it("accept a host:port entry, matching on the hostname", async () => {
     const { port } = await start({
@@ -673,11 +673,11 @@ async function startCloud(): Promise<{
         bomFormat: "CycloneDX",
         vulnerabilities: [
           {
-            "bom-ref": `infraweaver:finding:${rule}`,
+            "bom-ref": `arkwarden:finding:${rule}`,
             id: rule,
             ratings: [{ severity: "high" }],
             analysis: { state: "in_triage" },
-            properties: [{ name: "infraweaver:assessability", value: "fail" }],
+            properties: [{ name: "arkwarden:assessability", value: "fail" }],
           },
         ],
       }),
@@ -696,7 +696,7 @@ async function startCloud(): Promise<{
 
 async function findingsFor(client: Client, repo: string) {
   const result = await client.callTool({
-    name: "infraweaver_findings",
+    name: "arkwarden_findings",
     arguments: { owner: "acme", repo },
   });
   return {
@@ -754,8 +754,8 @@ describe("each client's own token reaches the Cloud", () => {
       const { result } = await findingsFor(client, "revoked");
       assert.equal(result.isError, true);
       const text = JSON.stringify(result.content);
-      assert.doesNotMatch(text, /INFRAWEAVER_API_TOKEN/);
-      assert.match(text, /Send a valid iwvr_… token/);
+      assert.doesNotMatch(text, /ARKWARDEN_API_TOKEN/);
+      assert.match(text, /Send a valid akw_… token/);
     } finally {
       await client.close();
     }
@@ -771,7 +771,7 @@ describe("each client's own token reaches the Cloud", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "infraweaver_findings", arguments: { owner: "acme", repo: "anon" } },
+        params: { name: "arkwarden_findings", arguments: { owner: "acme", repo: "anon" } },
       }),
     });
     assert.equal(res.status, 401);
@@ -786,8 +786,8 @@ describe("a token never appears in a log line, a response or an error", () => {
 
     const written: string[] = [];
     const realWrite = process.stderr.write;
-    const realLevel = process.env.INFRAWEAVER_MCP_LOG_LEVEL;
-    process.env.INFRAWEAVER_MCP_LOG_LEVEL = "debug";
+    const realLevel = process.env.ARKWARDEN_MCP_LOG_LEVEL;
+    process.env.ARKWARDEN_MCP_LOG_LEVEL = "debug";
     process.stderr.write = ((chunk: string | Uint8Array) => {
       written.push(String(chunk));
       return true;
@@ -795,7 +795,7 @@ describe("a token never appears in a log line, a response or an error", () => {
 
     const seen: string[] = [];
     // A credential that is not shaped like a token is refused, and is not echoed back.
-    const bogus = "iwvr_bogus!with!bangs_0123456789";
+    const bogus = "akw_bogus!with!bangs_0123456789";
     try {
       const a = await connect(url, bearer(TOKEN_A));
       const rejected = await connect(url, bearer(TOKEN_REJECTED));
@@ -818,8 +818,8 @@ describe("a token never appears in a log line, a response or an error", () => {
       seen.push(await gate.text(), JSON.stringify([...gate.headers]));
     } finally {
       process.stderr.write = realWrite;
-      if (realLevel === undefined) delete process.env.INFRAWEAVER_MCP_LOG_LEVEL;
-      else process.env.INFRAWEAVER_MCP_LOG_LEVEL = realLevel;
+      if (realLevel === undefined) delete process.env.ARKWARDEN_MCP_LOG_LEVEL;
+      else process.env.ARKWARDEN_MCP_LOG_LEVEL = realLevel;
     }
 
     assert.ok(written.length > 0, "the run did log, so the check below means something");
@@ -864,7 +864,7 @@ describe("a token is checked against the Cloud before anything runs", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "infraweaver_verify_evidence", arguments: { bundle: { schema: "x" } } },
+        params: { name: "arkwarden_verify_evidence", arguments: { bundle: { schema: "x" } } },
       }),
     });
     assert.equal(res.status, 401);
@@ -969,7 +969,7 @@ describe("a token is checked against the Cloud before anything runs", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "infraweaver_verify_evidence", arguments: { bundle: { schema: "x" } } },
+        params: { name: "arkwarden_verify_evidence", arguments: { bundle: { schema: "x" } } },
       }),
     });
     assert.equal(res.status, 503);
@@ -1026,7 +1026,7 @@ describe("a token is checked against the Cloud before anything runs", () => {
     });
     const post = (token: string) =>
       fetch(`${url}/mcp`, { method: "POST", headers: { ...mcpHeaders, ...bearer(token) }, body: toolsList });
-    const made = (i: number) => `iwvr_madeup${i}_aaaaaaaaaaaaaaaa`;
+    const made = (i: number) => `akw_madeup${i}_aaaaaaaaaaaaaaaa`;
 
     assert.equal((await post(made(0))).status, 401);
     assert.equal((await post(made(1))).status, 401);
@@ -1043,7 +1043,7 @@ describe("a token is checked against the Cloud before anything runs", () => {
   });
 
   describe("behind trusted proxies", () => {
-    const made = (i: number) => `iwvr_madeup${i}_aaaaaaaaaaaaaaaa`;
+    const made = (i: number) => `akw_madeup${i}_aaaaaaaaaaaaaaaa`;
     const run = async (hops: number | undefined) => {
       const cloud = await startBrokenCloud(401);
       const { url } = await start({

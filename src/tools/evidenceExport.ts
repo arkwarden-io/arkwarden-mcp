@@ -1,14 +1,14 @@
 /**
- * infraweaver_evidence_export — the immutable, signed compliance evidence bundle
+ * arkwarden_evidence_export — the immutable, signed compliance evidence bundle
  * for a connected repo (`GET /api/repo/{owner}/{repo}/evidence-export`).
  *
  * The full bundle is returned under `structuredContent.bundle` so it can be piped
- * straight into `infraweaver_verify_evidence` for an offline signature check.
+ * straight into `arkwarden_verify_evidence` for an offline signature check.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { infraweaverClient } from "../api/client.js";
+import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
@@ -39,14 +39,14 @@ const outputShape = {
   signed: z
     .boolean()
     .describe(
-      "The bundle carries a signature block. NOT checked here: pass the bundle to infraweaver_verify_evidence.",
+      "The bundle carries a signature block. NOT checked here: pass the bundle to arkwarden_verify_evidence.",
     ),
   controlCount: z.number(),
   summary: z.record(z.string(), z.number()),
   bundle: z
     .unknown()
     .describe(
-      "The full evidence bundle — pass to infraweaver_verify_evidence.",
+      "The full evidence bundle — pass to arkwarden_verify_evidence.",
     ),
 } as const;
 
@@ -62,22 +62,22 @@ const inputShape = {
 
 export function registerEvidenceExport(
   server: McpServer,
-  client: infraweaverClient,
+  client: arkwardenClient,
 ): void {
   server.registerTool(
-    "infraweaver_evidence_export",
+    "arkwarden_evidence_export",
     {
-      title: "infraweaver: compliance evidence export",
+      title: "arkwarden: compliance evidence export",
       description:
         "Fetch the immutable, date-stamped compliance evidence bundle, carrying an Ed25519 signature block, for a connected " +
         "repository — per-control pass/fail verdicts mapped to a framework (Cyber Essentials by default). " +
-        "This tool does not check the signature; hand the bundle to infraweaver_verify_evidence to check it " +
-        "offline (it is only AUTHENTIC when its key matches a pinned infraweaver fingerprint). Requires INFRAWEAVER_API_TOKEN with the evidence:read scope.",
+        "This tool does not check the signature; hand the bundle to arkwarden_verify_evidence to check it " +
+        "offline (it is only AUTHENTIC when its key matches a pinned Arkwarden fingerprint). Requires ARKWARDEN_API_TOKEN with the evidence:read scope.",
       inputSchema: z.object(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    guard("infraweaver_evidence_export", async ({ owner, repo, framework }) => {
+    guard("arkwarden_evidence_export", async ({ owner, repo, framework }) => {
       const query = framework ? `?framework=${encodeSegment(framework)}` : "";
       const raw = await client.getJson<unknown>({
         path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/evidence-export${query}`,

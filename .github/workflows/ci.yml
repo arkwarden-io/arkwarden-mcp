@@ -85,30 +85,30 @@ jobs:
           client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
           private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
           owner: arkwarden-io
-          repositories: infraweaver-packages,infraweaver-ui
+          repositories: arkwarden-packages,arkwarden-cloud
           permission-contents: read
-      - name: Check out infraweaver-packages
+      - name: Check out arkwarden-packages
         if: steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: arkwarden-io/infraweaver-packages
+          repository: arkwarden-io/arkwarden-packages
           token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/infraweaver-packages
+          path: .siblings/arkwarden-packages
           persist-credentials: false
-      - name: Check out infraweaver-ui
+      - name: Check out arkwarden-cloud
         if: steps.siblings.outcome == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: arkwarden-io/infraweaver-ui
+          repository: arkwarden-io/arkwarden-cloud
           token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/infraweaver-ui
+          path: .siblings/arkwarden-cloud
           persist-credentials: false
       # The tests look one level above this repo, where checkout cannot write.
       - name: Place the siblings beside this repo
         if: steps.siblings.outcome == 'success'
         run: |
-          ln -s "$PWD/.siblings/infraweaver-packages" ../infraweaver-packages
-          ln -s "$PWD/.siblings/infraweaver-ui" ../infraweaver-ui
+          ln -s "$PWD/.siblings/arkwarden-packages" ../arkwarden-packages
+          ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
 
       # Tests with the coverage floors enforced (see package.json).
       - name: Test
@@ -136,7 +136,7 @@ jobs:
   # Mechanically enforce the SHA-pinning the workflows follow by hand: every
   # third-party `uses:` must be a full commit SHA, and the `# vX.Y.Z` comment
   # beside it must name the tag that SHA carries. Check-only (skip_push +
-  # fix:false) — it never commits. Same job as the infraweaver-action repo's test.yml.
+  # fix:false) — it never commits. Same job as the arkwarden-refactor repo's test.yml.
   pinact:
     name: Action SHA pinning
     runs-on: ubuntu-latest
@@ -157,7 +157,7 @@ jobs:
   # SHA-pinned; zizmor covers the rest of the Actions threat model that pinning
   # does not — overbroad `permissions:`, template injection via untrusted
   # `github.*` interpolation, credential persistence, publish-credential
-  # handling. Same job as the infraweaver-action repo's test.yml and the Cloud's
+  # handling. Same job as the arkwarden-refactor repo's test.yml and the Cloud's
   # security-scan.yml.
   #
   # GATING: `advanced-security: false` skips the SARIF upload and the action

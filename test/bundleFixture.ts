@@ -1,5 +1,5 @@
 /**
- * A signed evidence bundle on disk, written the way the Infraweaver Action and the Import Action write
+ * A signed evidence bundle on disk, written the way the Arkwarden Refactor and the Import Action write
  * it (a flat directory, `manifest.json`, `SHA256SUMS` in sha256sum format), with a stand-in signature
  * verifier that answers like Sigstore would for a certificate issued to this run. The Sigstore
  * cryptography itself is tested against a real public bundle in sigstoreVerify.test.ts; here it is the
@@ -14,7 +14,7 @@ import type { SignerFacts, SumsSignatureVerifier } from "../src/evidence/keyless
 export const REPOSITORY = "acme/core";
 export const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 export const WORKFLOW_RUN_ID = "4242";
-export const WORKFLOW_FILE = ".github/workflows/infraweaver.yml";
+export const WORKFLOW_FILE = ".github/workflows/arkwarden.yml";
 
 export const sha256 = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
 
@@ -70,7 +70,7 @@ export interface WrittenFixture {
 }
 
 export const DEFAULT_FILES: Record<string, string> = {
-  "infraweaver-evidence.json": '{"controls":[]}\n',
+  "arkwarden-evidence.json": '{"controls":[]}\n',
   "report.md": "# Report\n",
 };
 
@@ -84,7 +84,7 @@ export function tempDir(): { dir: string; cleanup: () => void } {
 export function writeBundle(dir: string, options: WriteOptions = {}): WrittenFixture {
   const files = options.files ?? DEFAULT_FILES;
   const manifest: Record<string, unknown> = {
-    schema: "infraweaver/evidence-manifest/v1",
+    schema: "arkwarden/evidence-manifest/v1",
     kind: "review",
     repository: REPOSITORY,
     run_id: "11111111-2222-4333-8444-555555555555",

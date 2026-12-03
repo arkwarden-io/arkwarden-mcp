@@ -20,7 +20,7 @@ import { COMMIT, sha256, signerFacts, tempDir } from "./bundleFixture.ts";
 
 const manifestOf = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
-    schema: "infraweaver/evidence-manifest/v1",
+    schema: "arkwarden/evidence-manifest/v1",
     kind: "import",
     repository: "acme/core",
     run_id: "run-1",

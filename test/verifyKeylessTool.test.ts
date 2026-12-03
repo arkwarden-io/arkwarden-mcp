@@ -1,5 +1,5 @@
 /**
- * infraweaver_verify_keyless — the tool wrapper around `verifyEvidenceBundle`.
+ * arkwarden_verify_keyless — the tool wrapper around `verifyEvidenceBundle`.
  *
  * Every test injects a stand-in signature verifier, so the suite neither waits for nor depends on the
  * Sigstore CDN; what is tested is what the wrapper decides: the tight input schema, which expectations
@@ -41,7 +41,7 @@ function setup(deps: BundleDeps = { verifySignature: acceptingVerifier() }): Reg
   let registered: Registered | undefined;
   const server = {
     registerTool: (name: string, config: Registered["config"], run: Handler) => {
-      assert.equal(name, "infraweaver_verify_keyless");
+      assert.equal(name, "arkwarden_verify_keyless");
       registered = { run, config };
     },
   } as unknown as McpServer;
@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => tmp.cleanup());
 
-describe("infraweaver_verify_keyless", () => {
+describe("arkwarden_verify_keyless", () => {
   it("is read-only and open-world (it may reach the Sigstore TUF root)", () => {
     const { config } = setup();
     assert.equal(config.annotations?.readOnlyHint, true);
@@ -180,7 +180,7 @@ describe("the input schema is tight", () => {
 
   it("takes a directory and a repository, and an optional workflow and ref", () => {
     assert.equal(parse(good), true);
-    assert.equal(parse({ ...good, workflow: ".github/workflows/infraweaver.yml", ref: "refs/heads/main" }), true);
+    assert.equal(parse({ ...good, workflow: ".github/workflows/arkwarden.yml", ref: "refs/heads/main" }), true);
     assert.equal(parse({ ...good, ref: "refs/tags/v1.2.3" }), true);
   });
 
@@ -200,7 +200,7 @@ describe("the input schema is tight", () => {
   });
 
   it("refuses a workflow that is not a workflow file path, and a ref that is not a branch or tag", () => {
-    for (const workflow of ["infraweaver.yml", ".github/workflows/", ".github/workflows/../x.yml", ".github/workflows/a/b.yml", ".github/workflows/a.txt", "/.github/workflows/a.yml"]) {
+    for (const workflow of ["arkwarden.yml", ".github/workflows/", ".github/workflows/../x.yml", ".github/workflows/a/b.yml", ".github/workflows/a.txt", "/.github/workflows/a.yml"]) {
       assert.equal(parse({ ...good, workflow }), false, workflow);
     }
     for (const ref of ["main", "refs/pull/1/merge", "refs/heads/", "refs/heads/a b", "heads/main", ""]) {
@@ -223,11 +223,11 @@ describe("a hosted server", () => {
   };
 
   it("does not offer the tool that reads the server machine's own directories", () => {
-    assert.ok(!registered(true).includes("infraweaver_verify_keyless"));
+    assert.ok(!registered(true).includes("arkwarden_verify_keyless"));
   });
 
   it("offers it to the local server", () => {
-    assert.ok(registered(false).includes("infraweaver_verify_keyless"));
-    assert.ok(registered(undefined).includes("infraweaver_verify_keyless"));
+    assert.ok(registered(false).includes("arkwarden_verify_keyless"));
+    assert.ok(registered(undefined).includes("arkwarden_verify_keyless"));
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Evidence signature contract (contracts/evidence-signature.json).
  *
- * The Cloud (`infraweaver-ui/src/domain/evidence/evidence.ts`) signs; this
+ * The Cloud (`arkwarden-cloud/src/domain/evidence/evidence.ts`) signs; this
  * module verifies. The two repos share no dependency, so nothing builds or
  * fails when they drift — and they did drift: the signer emitted only
  * `{algorithm, key_id, signature, signed_at}` while this verifier requires
@@ -43,7 +43,7 @@ const hashContract = JSON.parse(
 
 const FIX =
   "Either src/evidence/verify.ts or contracts/evidence-signature.json changed without the other. " +
-  "The signer (infraweaver-ui/src/domain/evidence/evidence.ts signEvidenceBundle) is authoritative " +
+  "The signer (arkwarden-cloud/src/domain/evidence/evidence.ts signEvidenceBundle) is authoritative " +
   "— reconcile this verifier to it, because a drift makes every genuine bundle unverifiable.";
 
 /** The content-hash fixture body, restamped with the hash it actually digests to
@@ -104,18 +104,18 @@ test("a signer that omits public_key is refused — the regression this pins", (
 });
 
 test("matches the sibling repo's copy byte-for-byte", (t) => {
-  // Skips when ../infraweaver-ui isn't checked out (CI, and any consumer who
+  // Skips when ../arkwarden-cloud isn't checked out (CI, and any consumer who
   // cloned only this repo) — the same honest-limit pattern the content-hash
   // contract uses.
   const siblingUrl = new URL(
-    "../../infraweaver-ui/contracts/evidence-signature.json",
+    "../../arkwarden-cloud/contracts/evidence-signature.json",
     import.meta.url,
   );
   let sibling: string;
   try {
     sibling = readFileSync(siblingUrl, "utf8");
   } catch {
-    return siblingMissing(t, "infraweaver-ui is not checked out beside this repo");
+    return siblingMissing(t, "arkwarden-cloud is not checked out beside this repo");
   }
   assert.equal(sibling, own);
 });

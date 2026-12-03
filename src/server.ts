@@ -1,5 +1,5 @@
 /**
- * The infraweaver MCP server factory — transport-agnostic.
+ * The Arkwarden MCP server factory — transport-agnostic.
  *
  * Both entrypoints (stdio in `stdio.ts`, Streamable HTTP in `http.ts`) build a
  * server here and then attach a transport. Keeping construction in one place is
@@ -7,7 +7,7 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/server";
-import { infraweaverClient } from "./api/client.js";
+import { arkwardenClient } from "./api/client.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import { registerAllTools } from "./tools/index.js";
@@ -19,23 +19,23 @@ export interface CreateServerOptions {
 
 export function createServer(options: CreateServerOptions = {}): McpServer {
   const config = options.config ?? loadConfig();
-  const client = new infraweaverClient(config);
+  const client = new arkwardenClient(config);
 
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
       instructions:
-        "Access to a repository's infraweaver Cloud posture. Use infraweaver_health_score " +
-        "for a quick public read (no token), infraweaver_findings for the open Terraform findings, " +
-        "infraweaver_evidence_export for signed compliance evidence, and infraweaver_verify_evidence / " +
-        "infraweaver_verify_keyless (a signed evidence bundle in a directory; not offered by the hosted server) to confirm a signature. " +
+        "Access to a repository's Arkwarden Cloud posture. Use arkwarden_health_score " +
+        "for a quick public read (no token), arkwarden_findings for the open Terraform findings, " +
+        "arkwarden_evidence_export for signed compliance evidence, and arkwarden_verify_evidence / " +
+        "arkwarden_verify_keyless (a signed evidence bundle in a directory; not offered by the hosted server) to confirm a signature. " +
         (config.enableWriteTools
-          ? "Every tool is read-only except infraweaver_remediate, which asks infraweaver Cloud to " +
+          ? "Every tool is read-only except arkwarden_remediate, which asks Arkwarden Cloud to " +
             "dispatch a fix run that OPENS a PR for human review (it never merges; poll it with " +
-            "infraweaver_remediation_status). "
+            "arkwarden_remediation_status). "
           : "Every tool is read-only; write tools are disabled on this server. ") +
         "This server never touches a repo directly and holds no cloud credentials — only an " +
-        "infraweaver org token.",
+        "Arkwarden org token.",
     },
   );
 

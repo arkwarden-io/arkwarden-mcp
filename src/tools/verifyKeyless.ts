@@ -1,8 +1,8 @@
 /**
- * infraweaver_verify_keyless — verify a SIGNED EVIDENCE BUNDLE: the flat directory the Infraweaver
+ * arkwarden_verify_keyless — verify a SIGNED EVIDENCE BUNDLE: the flat directory the Arkwarden
  * Action (Refactor and Import) writes when keyless signing is on, holding the evidence files, a
  * `manifest.json`, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Complements
- * infraweaver_verify_evidence (Ed25519, offline, fingerprint-pinned): this checks a workflow-identity
+ * arkwarden_verify_evidence (Ed25519, offline, fingerprint-pinned): this checks a workflow-identity
  * and transparency-log proof, and that every file is the one that was signed.
  *
  * It reads the directory you name on the machine this server runs on, verifies the Sigstore message
@@ -109,7 +109,7 @@ const inputShape = {
     )
     .optional()
     .describe(
-      'Pin the signing workflow file, e.g. ".github/workflows/infraweaver.yml". Without it any workflow of the repository passes, a pull request\'s included. Matched exactly. When given, the ref defaults to refs/heads/main.',
+      'Pin the signing workflow file, e.g. ".github/workflows/arkwarden.yml". Without it any workflow of the repository passes, a pull request\'s included. Matched exactly. When given, the ref defaults to refs/heads/main.',
     ),
   ref: z
     .string()
@@ -126,23 +126,23 @@ export function registerVerifyKeyless(
   deps: BundleDeps = {},
 ): void {
   server.registerTool(
-    "infraweaver_verify_keyless",
+    "arkwarden_verify_keyless",
     {
-      title: "infraweaver: verify a signed evidence bundle",
+      title: "arkwarden: verify a signed evidence bundle",
       description:
-        "Verify a signed evidence bundle: the directory the Infraweaver Action writes with keyless signing on " +
+        "Verify a signed evidence bundle: the directory the Arkwarden Refactor writes with keyless signing on " +
         "(manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files). Checks the Sigstore message " +
         "signature over SHA256SUMS (a DSSE attestation is refused), that the signing GitHub Actions workflow is the " +
         "repository you name (and the workflow file and ref, when given), that its certificate was issued for the " +
         "manifest's commit and workflow run, and re-hashes every file: it reports missing, extra and changed files. " +
         "Reads the directory on the machine the server runs on; symbolic links and '..' are refused. May call the " +
         "network (Sigstore TUF trust root) and falls back to the shipped root. For the Ed25519 tier use " +
-        "infraweaver_verify_evidence.",
+        "arkwarden_verify_evidence.",
       inputSchema: z.strictObject(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    guard("infraweaver_verify_keyless", async ({ directory, repository, workflow, ref }) => {
+    guard("arkwarden_verify_keyless", async ({ directory, repository, workflow, ref }) => {
       let result: BundleVerification;
       try {
         result = await verifyEvidenceBundle(

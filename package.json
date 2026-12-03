@@ -1,23 +1,23 @@
 {
   "name": "@arkwarden/mcp",
   "version": "0.2.0",
-  "description": "Model Context Protocol server for Infraweaver Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
+  "description": "Model Context Protocol server for Arkwarden Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
   "keywords": [
     "mcp",
     "model-context-protocol",
     "terraform",
-    "infraweaver",
+    "arkwarden",
     "compliance",
     "evidence",
     "security"
   ],
-  "homepage": "https://github.com/arkwarden-io/infraweaver-mcp#readme",
+  "homepage": "https://github.com/arkwarden-io/arkwarden-mcp#readme",
   "bugs": {
-    "url": "https://github.com/arkwarden-io/infraweaver-mcp/issues"
+    "url": "https://github.com/arkwarden-io/arkwarden-mcp/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/arkwarden-io/infraweaver-mcp.git"
+    "url": "git+https://github.com/arkwarden-io/arkwarden-mcp.git"
   },
   "license": "AGPL-3.0-or-later",
   "author": "Gabriel Ignat",
@@ -26,8 +26,8 @@
     "node": ">=20.10.0"
   },
   "bin": {
-    "infraweaver-mcp": "dist/stdio.js",
-    "infraweaver-mcp-http": "dist/http.js"
+    "arkwarden-mcp": "dist/stdio.js",
+    "arkwarden-mcp-http": "dist/http.js"
   },
   "main": "dist/server.js",
   "types": "dist/server.d.ts",
