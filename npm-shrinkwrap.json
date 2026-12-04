@@ -1,12 +1,12 @@
 {
   "name": "@arkwarden/mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@arkwarden/mcp",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "license": "AGPL-3.0-or-later",
       "dependencies": {
         "@modelcontextprotocol/express": "^2.0.2",
