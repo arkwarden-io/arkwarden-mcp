@@ -18,7 +18,7 @@
  *
  * The `canonicalize` here is a byte-for-byte port of the Cloud signer's
  * (`arkwarden-cloud/src/domain/evidence/evidence.ts`, whose canonicaliser comes
- * from `@arkwarden-io/core/contentHash`): stable key ordering, dropped
+ * from `@arkwarden/core/contentHash`): stable key ordering, dropped
  * `undefined`, arrays preserved. Any drift would make valid bundles fail, so the
  * two are pinned by `contracts/content-hash.json`, and the signature block the
  * Cloud emits is pinned by `contracts/evidence-signature.json`.
