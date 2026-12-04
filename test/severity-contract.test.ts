@@ -2,7 +2,7 @@
  * Severity-vocabulary contract (contracts/report-severity.json).
  *
  * This repo forks the wire severity vocabulary on purpose: it publishes publicly
- * to npm and cannot depend on @arkwarden-io/report-contract, so
+ * to npm and cannot depend on @arkwarden/report-contract, so
  * src/tools/findings.ts declares its own SEVERITY_ORDER. Nothing builds or fails
  * when the two drift — severity just starts meaning something slightly different
  * on each side of the wire, which is the quietest possible failure for a value
