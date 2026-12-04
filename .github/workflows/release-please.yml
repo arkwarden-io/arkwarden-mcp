@@ -100,7 +100,10 @@ jobs:
   publish:
     name: publish to npm
     needs: [release-please, build]
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && needs.release-please.outputs.release_created == 'true' }}
+    # Protected environment: main only. NPM_TOKEN (first publish only) lives here,
+    # and the npm trusted publisher requires this environment.
+    environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -121,12 +124,46 @@ jobs:
           name: dist
           path: dist/
 
-      # No NODE_AUTH_TOKEN: npm exchanges the GitHub OIDC id-token for a
-      # short-lived registry credential via the configured trusted publisher.
-      # No --provenance: npm cannot generate provenance from a PRIVATE repo, and
-      # asking for it fails the publish. Trusted publishing attaches provenance
-      # on its own once the repo is public, with no flag needed.
+      # npm's OIDC exchange landed in 11.5.1. Node 24 ships a newer npm, so this is an
+      # assertion rather than an install: `npm i -g npm@latest` would put an unpinned,
+      # unreviewed package into the one job that holds the publish credential.
+      - name: Assert npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          node -e '
+            const have = process.argv[1];
+            const [a, b] = [have, "11.5.1"].map((v) => v.split(".").map((n) => parseInt(n, 10)));
+            const ok = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2])));
+            if (!ok) {
+              console.error(`npm ${have} is too old for OIDC trusted publishing (need >= 11.5.1)`);
+              process.exit(1);
+            }
+            console.log(`npm ${have} supports OIDC trusted publishing`);
+          ' "$(npm --version)"
+
+      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that
+      # already exists, so the very first publish needs a token. When the NPM_TOKEN
+      # secret is set it is used; when it is unset or empty NODE_AUTH_TOKEN is left
+      # alone and npm authenticates through OIDC. It has to be written conditionally:
+      # an EMPTY NODE_AUTH_TOKEN is still a value, and npm would use it instead of
+      # falling back to OIDC. Delete the secret once the trusted publisher is set up.
+      - name: Use NPM_TOKEN when it is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "::add-mask::$NPM_TOKEN"
+            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
+            echo "Publishing with NPM_TOKEN (bootstrap)"
+          else
+            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
+          fi
+
+      # Without NPM_TOKEN, npm exchanges the GitHub OIDC id-token for a short-lived
+      # registry credential via the configured trusted publisher. --provenance
+      # attaches the build attestation (the repository is public).
       # --ignore-scripts: `prepublishOnly` would clean and rebuild, and there is
       # no install here to build with; the package is the `dist` the build job made.
       - name: Publish
-        run: npm publish --access public --ignore-scripts
+        run: npm publish --access public --provenance --ignore-scripts
