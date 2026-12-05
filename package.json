@@ -41,7 +41,8 @@
     "dist/",
     "npm-shrinkwrap.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -59,6 +60,7 @@
     "lint": "biome lint .",
     "lint:lockfile": "lockfile-lint --path npm-shrinkwrap.json --type npm --allowed-hosts npm --validate-https --validate-integrity --validate-package-names",
     "smoke": "npm run build && node scripts/smoke.mjs",
+    "notices": "node scripts/third-party-notices.mjs",
     "fingerprint": "node scripts/derive-fingerprint.mjs",
     "inspector": "npx -y @modelcontextprotocol/inspector tsx src/stdio.ts",
     "prepublishOnly": "npm run clean && npm run build"
