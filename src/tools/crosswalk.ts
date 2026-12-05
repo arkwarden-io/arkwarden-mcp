@@ -41,7 +41,7 @@ export function registerCrosswalk(
     {
       title: "arkwarden: compliance crosswalk",
       description:
-        "Fetch Arkwarden's maintained compliance crosswalk — the mapping from Terraform findings to " +
+        "Fetch ArkWarden's maintained compliance crosswalk — the mapping from Terraform findings to " +
         "framework controls (Cyber Essentials, ISO 27001, NCSC Cloud Security Principles, …). Call with no " +
         "framework for the " +
         "manifest of available frameworks, or with a framework id for its control mapping. Useful to " +

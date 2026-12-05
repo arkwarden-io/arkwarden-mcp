@@ -19,7 +19,7 @@
  *   - The bearer gate, CORS response headers and the in-flight cap are product
  *     decisions the SDK does not make, and remain plain middleware.
  *
- * Identity: the bearer is the caller's OWN Arkwarden token, and it is what each
+ * Identity: the bearer is the caller's OWN ArkWarden token, and it is what each
  * request's server asks the Cloud with. The app holds no token of its own, so a
  * request without one is refused (401) rather than answered under a shared one.
  * A token's shape is not proof of anything, so each new token is put to the Cloud
@@ -200,7 +200,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id: null });
   };
 
-  // The caller's own Arkwarden token is the bearer, and is what the Cloud is asked
+  // The caller's own ArkWarden token is the bearer, and is what the Cloud is asked
   // with: there is no token of the server's to fall back on. A request without a
   // well-formed one is refused here, and so is one whose token the Cloud does not
   // accept, both before its body is read. A made-up `akw_` string is well-formed
@@ -214,7 +214,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     const token = bearerToken(req.headers.authorization);
     const challenge = { "WWW-Authenticate": 'Bearer realm="arkwarden-mcp"' };
     if (token === null) {
-      refuse(res, 401, -32001, "Unauthorized: send your own Arkwarden token (akw_…) as the bearer.", challenge);
+      refuse(res, 401, -32001, "Unauthorized: send your own ArkWarden token (akw_…) as the bearer.", challenge);
       return;
     }
     // Counted by the socket's address, or, behind that many trusted proxies, by the
@@ -226,7 +226,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         res,
         401,
         -32001,
-        "Unauthorized: Arkwarden Cloud did not accept the token you sent. Send a valid akw_… token (Dashboard → Settings → Tokens) as the bearer.",
+        "Unauthorized: ArkWarden Cloud did not accept the token you sent. Send a valid akw_… token (Dashboard → Settings → Tokens) as the bearer.",
         challenge,
       );
       return;
@@ -236,7 +236,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         res,
         503,
         -32000,
-        "Cannot confirm your token: Arkwarden Cloud is not answering. Nothing was run; try again shortly.",
+        "Cannot confirm your token: ArkWarden Cloud is not answering. Nothing was run; try again shortly.",
         { "Retry-After": "5" },
       );
       return;

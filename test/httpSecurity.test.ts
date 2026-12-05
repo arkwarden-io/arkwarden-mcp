@@ -63,7 +63,7 @@ test("bearerToken refuses a missing, mis-schemed or mis-shaped credential", () =
   assert.equal(bearerToken("Bearer "), null);
   assert.equal(bearerToken(token), null); // no scheme
   assert.equal(bearerToken(`Basic ${token}`), null);
-  assert.equal(bearerToken("Bearer s3cret"), null); // not an Arkwarden token
+  assert.equal(bearerToken("Bearer s3cret"), null); // not an ArkWarden token
   assert.equal(bearerToken("Bearer AKW_Abc123-def_456XYZ"), null); // the prefix is exact
   assert.equal(bearerToken("Bearer akw_short"), null);
   assert.equal(bearerToken(`Bearer akw_${"a".repeat(257)}`), null);

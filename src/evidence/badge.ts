@@ -1,5 +1,5 @@
 /**
- * Parse Arkwarden's public "terraform health" badge SVG into structured data.
+ * Parse ArkWarden's public "terraform health" badge SVG into structured data.
  *
  * The badge (`/api/badge/{owner}/{repo}`) is the only UNAUTHENTICATED signal of a
  * public repo's posture, and it's aggregate-only by design (a score + a posture

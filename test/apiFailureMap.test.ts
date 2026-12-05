@@ -30,7 +30,7 @@ describe("describeApiFailure — status → instruction", () => {
   });
 
   it("402 names the plan gate, preferring the Cloud's own wording", () => {
-    assert.match(describeApiFailure(402, {}, {}).message, /paid Arkwarden plan/);
+    assert.match(describeApiFailure(402, {}, {}).message, /paid ArkWarden plan/);
     assert.equal(
       describeApiFailure(402, { message: "iso27001 needs the crosswalk add-on" }, {}).message,
       "iso27001 needs the crosswalk add-on",

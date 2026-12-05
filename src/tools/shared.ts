@@ -62,7 +62,7 @@ export function parseCloudResponse<S extends z.ZodType>(
   const where = issue?.path.length ? ` at ${issue.path.join(".")}` : "";
   throw new arkwardenApiError(
     502,
-    `Arkwarden Cloud returned an unrecognised ${what} response${where}. The result is unknown, not clean: check ARKWARDEN_API_URL and retry.`,
+    `ArkWarden Cloud returned an unrecognised ${what} response${where}. The result is unknown, not clean: check ARKWARDEN_API_URL and retry.`,
   );
 }
 

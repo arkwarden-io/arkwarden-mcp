@@ -2,8 +2,8 @@
  * Pure helpers for the Streamable HTTP transport's access control. Kept out of
  * http.ts (which boots a listener on import) so they can be unit-tested.
  *
- * The hosted /mcp endpoint forwards each caller's own Arkwarden token (sent as
- * the bearer) to Arkwarden Cloud; it holds no token of its own, so a caller
+ * The hosted /mcp endpoint forwards each caller's own ArkWarden token (sent as
+ * the bearer) to ArkWarden Cloud; it holds no token of its own, so a caller
  * without one is refused and there is nothing for an exposed port to lend out. A
  * non-loopback bind still REQUIRES an origin allow-list.
  */
@@ -53,7 +53,7 @@ export function allowedHostname(entry: string): string {
  * otherwise.
  *
  * There is no token to require here: every /mcp request must carry the caller's own
- * Arkwarden token, which is what the Cloud is then asked with, so the endpoint is
+ * ArkWarden token, which is what the Cloud is then asked with, so the endpoint is
  * never a proxy under a token of the server's.
  */
 export function assertBindIsSafe(
@@ -94,7 +94,7 @@ export function assertTrustedProxyHopsSet(
 }
 
 /**
- * What an Arkwarden token looks like: the `akw_` prefix and a URL-safe body. It is
+ * What an ArkWarden token looks like: the `akw_` prefix and a URL-safe body. It is
  * checked before the token is forwarded anywhere, so a header that is not one (an
  * injected line break, a space, an unrelated credential) never reaches the Cloud and
  * never becomes part of a cache key or a log line.
@@ -102,7 +102,7 @@ export function assertTrustedProxyHopsSet(
 const TOKEN_SHAPE = /^akw_[A-Za-z0-9_-]{8,256}$/;
 
 /**
- * The caller's own Arkwarden token from an `Authorization` header, or null when the
+ * The caller's own ArkWarden token from an `Authorization` header, or null when the
  * header is absent, is not a Bearer credential, or carries something that is not shaped
  * like a token. The scheme name is case-insensitive (RFC 7235); the token is not.
  */

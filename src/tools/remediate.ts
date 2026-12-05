@@ -1,11 +1,11 @@
 /**
  * arkwarden_remediate — the one WRITE tool, off unless the operator enables write
- * tools (`ARKWARDEN_MCP_ENABLE_WRITE_TOOLS`). Dispatches an Arkwarden remediation
+ * tools (`ARKWARDEN_MCP_ENABLE_WRITE_TOOLS`). Dispatches an ArkWarden remediation
  * run for a set of open findings (the IDE-native equivalent of the dashboard
  * "Remediate" button), then arkwarden_remediation_status polls its lifecycle.
  *
  * The MCP server holds only a `akw_…` org token; the actual GitHub
- * `repository_dispatch` is fired server-side by Arkwarden Cloud (which mints a
+ * `repository_dispatch` is fired server-side by ArkWarden Cloud (which mints a
  * GitHub App token). So this tool is a thin, credential-light POST — it can't
  * itself touch a repo. The run OPENS a PR for a human to review; it never merges.
  *
@@ -121,10 +121,10 @@ export function registerRemediate(
     {
       title: "arkwarden: remediate findings (opens a PR)",
       description:
-        "Dispatch an Arkwarden remediation run for specific open findings — the IDE-native equivalent of " +
-        "the dashboard Remediate button. Pass the concern ids from arkwarden_findings; Arkwarden opens ONE " +
+        "Dispatch an ArkWarden remediation run for specific open findings — the IDE-native equivalent of " +
+        "the dashboard Remediate button. Pass the concern ids from arkwarden_findings; ArkWarden opens ONE " +
         "fix PR per concern for a human to review (it NEVER merges). Then poll arkwarden_remediation_status " +
-        "with the returned id. Requires an org token with the remediate:write scope and the Arkwarden " +
+        "with the returned id. Requires an org token with the remediate:write scope and the ArkWarden " +
         "GitHub App installed on the org. Private repos need a paid plan.",
       inputSchema: z.object(dispatchInput),
       outputSchema: z.object(dispatchOutput),

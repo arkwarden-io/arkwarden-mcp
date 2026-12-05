@@ -1,4 +1,4 @@
-# Code owners for the Arkwarden MCP server. Owners are requested for review
+# Code owners for the ArkWarden MCP server. Owners are requested for review
 # automatically on any PR that touches matching paths, and (with branch
 # protection) their approval can be required before merge.
 #

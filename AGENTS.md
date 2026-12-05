@@ -1,7 +1,7 @@
-# arkwarden-mcp — the Arkwarden MCP server
+# arkwarden-mcp — the ArkWarden MCP server
 
 TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
-express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's Arkwarden
+express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's ArkWarden
 Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and streamable HTTP
 (`src/http.ts`). AGPL-3.0-or-later. Published to npm as `@arkwarden/mcp` (the old `infraweaver-mcp` package is deprecated). Tool surface and
 env vars: [README.md](README.md).
@@ -13,7 +13,7 @@ Schema with JSON output works; raw shapes are the deprecated v1 overload). The S
 `Client` defaults to the 2025 connect sequence, so tests and `scripts/smoke.mjs` pin it:
 `versionNegotiation: { mode: { pin: "2026-07-28" } }`.
 
-**Not to be confused with the Arkwarden Refactor's local `arkwarden mcp` command** in
+**Not to be confused with the ArkWarden Refactor's local `arkwarden mcp` command** in
 `../arkwarden-refactor`. That one runs the Terraform scanners on a working tree. This one reads
 posture the Cloud has already recorded. Same protocol, different product surface — a change here
 is not a change there.
@@ -44,7 +44,7 @@ API that needs 22+ without checking it against the floor.
 
 ## `DEFAULT_EVIDENCE_FINGERPRINTS` is security-critical and currently EMPTY
 
-`src/evidence/fingerprints.ts` holds the built-in pin set of Arkwarden Cloud's published
+`src/evidence/fingerprints.ts` holds the built-in pin set of ArkWarden Cloud's published
 evidence-signing SPKI fingerprints. An empty list is **safe** — every zero-config verification
 falls back to "provenance unconfirmed". A *wrong* entry is not: it would confirm an attacker's
 key as authentic.
