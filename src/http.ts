@@ -88,6 +88,13 @@ const MAX_INFLIGHT_PER_CLIENT = parsePositiveInt(
   "ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT",
 );
 
+// One address's share of those slots, whatever tokens it holds (default half, at least one).
+const MAX_INFLIGHT_PER_ADDRESS = parsePositiveInt(
+  process.env.ARKWARDEN_MCP_MAX_INFLIGHT_PER_ADDRESS,
+  Math.max(1, Math.ceil(MAX_INFLIGHT / 2)),
+  "ARKWARDEN_MCP_MAX_INFLIGHT_PER_ADDRESS",
+);
+
 // New tokens one address may put to the Cloud in a minute (cached answers are free).
 const MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE = parsePositiveInt(
   process.env.ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE,
@@ -109,6 +116,7 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
     allowedOrigins,
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: MAX_INFLIGHT_PER_CLIENT,
+    maxInflightPerAddress: MAX_INFLIGHT_PER_ADDRESS,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
     tokenCheck: { maxChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE },
   }),
@@ -130,6 +138,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     cors: allowedOrigins.length > 0 ? allowedOrigins : "disabled",
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),
+    maxInflightPerAddress: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_ADDRESS),
     maxTokenChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
   });
