@@ -119,6 +119,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const token = env.ARKWARDEN_API_TOKEN?.trim();
+  // The token goes into an Authorization header as it is. One with a space, a control
+  // character or a non-ASCII byte cannot be sent, and the runtime's error for that quotes
+  // the value, so it is refused here, without echoing it.
+  if (token && !/^[\x21-\x7e]+$/.test(token)) {
+    throw new Error(
+      "Invalid ARKWARDEN_API_TOKEN: it contains a space, a control character or a non-ASCII character. Paste the akw_… token again as a single line.",
+    );
+  }
 
   return {
     apiUrl,

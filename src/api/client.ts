@@ -258,15 +258,25 @@ export class arkwardenClient {
       }
       throw new arkwardenApiError(
         502,
-        `Could not reach Arkwarden Cloud at ${this.config.apiUrl}. Check ARKWARDEN_API_URL and connectivity. (${
-          error instanceof Error ? error.message : String(error)
-        })`,
+        `Could not reach Arkwarden Cloud at ${this.config.apiUrl}. Check ARKWARDEN_API_URL and connectivity. (${redactToken(
+          error instanceof Error ? error.message : String(error),
+          this.config.apiToken,
+        )})`,
         "network",
       );
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * The runtime's own error text, with the bearer token taken out of it. fetch rejects a
+ * header value it cannot send (a token with an embedded newline) with a message that quotes
+ * the whole `Authorization` value, and this text goes back to the agent.
+ */
+function redactToken(text: string, token: string | null): string {
+  return token ? text.split(token).join("[redacted]") : text;
 }
 
 async function safeReadBody(response: Response): Promise<unknown> {

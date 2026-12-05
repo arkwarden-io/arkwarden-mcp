@@ -37,6 +37,21 @@ test("reads and trims the token", () => {
   assert.equal(cfg.apiToken, "akw_abc");
 });
 
+test("refuses a token that cannot be sent as a header value, without echoing it", () => {
+  for (const raw of ["akw_abc\ndef_secret", "akw_abc def_secret", "akw_abc\u0100secret", "akw_abc\0secret"]) {
+    assert.throws(
+      () => loadConfig({ ARKWARDEN_API_TOKEN: raw }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /ARKWARDEN_API_TOKEN/);
+        assert.doesNotMatch(err.message, /secret|akw_abc/);
+        return true;
+      },
+      JSON.stringify(raw),
+    );
+  }
+});
+
 test("falls back to the default timeout on garbage input", () => {
   assert.equal(
     loadConfig({ ARKWARDEN_API_TIMEOUT_MS: "abc" }).timeoutMs,

@@ -125,6 +125,26 @@ describe("arkwardenClient — failure mapping", () => {
     );
   });
 
+  it("does not echo the bearer token when the runtime rejects the header value", async () => {
+    const token = "akw_secretpart1\nsecretpart2";
+    // What undici throws for a header value it cannot send: the message quotes the value.
+    stubFetch((_url, init) => {
+      const auth = (init.headers as Record<string, string>).authorization;
+      throw new TypeError(`Headers.append: "${auth}" is an invalid header value.`);
+    });
+
+    await assert.rejects(
+      () => client({ apiToken: token }).getJson({ path: "/api/thing" }),
+      (err: unknown) => {
+        assert.ok(err instanceof arkwardenApiError);
+        assert.equal(err.status, 502);
+        assert.doesNotMatch(err.message, /secretpart/);
+        assert.doesNotMatch(err.message, /akw_/);
+        return true;
+      },
+    );
+  });
+
   it("maps a 200 with a non-JSON body to 502, not an opaque SyntaxError", async () => {
     // The shape of a misdirected request landing on an HTML error page or a
     // proxy's login form. `response.json()` throws a SyntaxError about
