@@ -1,0 +1,25 @@
+# Code owners for the Arkwarden MCP server. Owners are requested for review
+# automatically on any PR that touches matching paths, and (with branch
+# protection) their approval can be required before merge.
+#
+# Owner is the maintainer's personal handle. Replace @IgnatG below if
+# ownership ever moves to an org team.
+
+# Default owners for everything in the repo.
+*                            @IgnatG
+
+# Security-sensitive surfaces: the HTTP access-control and token-check path,
+# evidence verification and its pinned fingerprints, the single write tool,
+# output sanitising, and everything that builds or publishes.
+/src/httpApp.ts              @IgnatG
+/src/httpSecurity.ts         @IgnatG
+/src/tokenCheck.ts           @IgnatG
+/src/sanitize.ts             @IgnatG
+/src/api/                    @IgnatG
+/src/evidence/               @IgnatG
+/src/tools/remediate.ts      @IgnatG
+/.github/workflows/          @IgnatG
+/.github/zizmor.yml          @IgnatG
+/Dockerfile                  @IgnatG
+/npm-shrinkwrap.json         @IgnatG
+/release-please-config.json  @IgnatG
