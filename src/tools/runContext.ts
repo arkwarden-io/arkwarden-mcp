@@ -40,7 +40,7 @@ const outputShape = {
   settings: z
     .unknown()
     .describe(
-      "The repo's stored Arkwarden settings, or null. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
+      "The repo's stored ArkWarden settings, or null. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
     ),
 } as const;
 
@@ -53,7 +53,7 @@ export function registerRunContext(
     {
       title: "arkwarden: repo run context",
       description:
-        "Fetch a connected repository's Arkwarden Cloud context: whether it is Cloud-managed, " +
+        "Fetch a connected repository's ArkWarden Cloud context: whether it is Cloud-managed, " +
         "the org's billing plan, the org-mandated required compliance controls, and the repo's " +
         "stored settings. Use this first to confirm a repo is connected before asking for findings " +
         "or evidence. Requires ARKWARDEN_API_TOKEN.",
@@ -73,7 +73,7 @@ export function registerRunContext(
         typeof data.oss !== "boolean"
       ) {
         return fail(
-          "Arkwarden Cloud returned an unrecognized run-context payload (no plan or oss flag).",
+          "ArkWarden Cloud returned an unrecognized run-context payload (no plan or oss flag).",
         );
       }
 

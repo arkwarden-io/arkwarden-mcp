@@ -1,6 +1,6 @@
 /**
  * Regenerates THIRD_PARTY_NOTICES.md: the licence texts and copyright notices of
- * the third-party packages that ship with Arkwarden MCP, i.e. the production
+ * the third-party packages that ship with ArkWarden MCP, i.e. the production
  * dependency closure in `npm-shrinkwrap.json` (what the Docker image's
  * `npm ci --omit=dev` and an npm install of the package put on disk). Dev
  * dependencies are left out. Each package's licence and NOTICE files are read
@@ -180,7 +180,7 @@ function render(packages) {
   const out = [
     "# Third-party notices",
     "",
-    "Arkwarden MCP is licensed under the AGPL-3.0-or-later (see `LICENSE`). The npm",
+    "ArkWarden MCP is licensed under the AGPL-3.0-or-later (see `LICENSE`). The npm",
     "package and the Docker image run with the third-party packages below as production",
     "dependencies. Their licence texts and copyright notices are reproduced here, as",
     "those licences require.",

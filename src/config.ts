@@ -11,13 +11,13 @@
 import { isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 
-// Arkwarden Cloud is served from the main domain; the API lives under /api.
+// ArkWarden Cloud is served from the main domain; the API lives under /api.
 // This matches the engine's own DEFAULT_API_URL (arkwarden-refactor/src/brand.ts).
 export const DEFAULT_API_URL = "https://arkwarden.io";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface Config {
-  /** Base URL of Arkwarden Cloud, no trailing slash. */
+  /** Base URL of ArkWarden Cloud, no trailing slash. */
   apiUrl: string;
   /** The akw_… org token, or null when unset. */
   apiToken: string | null;

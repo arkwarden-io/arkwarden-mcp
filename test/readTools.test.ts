@@ -286,7 +286,7 @@ describe("arkwarden_health_score", () => {
     assert.equal(s.hasPublicReport, false);
     assert.equal(s.score, null);
     assert.equal(s.posture, "unknown");
-    assert.match(result.content[0]!.text, /no public Arkwarden report/);
+    assert.match(result.content[0]!.text, /no public ArkWarden report/);
   });
 
   it("errors, not 'no public report', when the answer is not a badge at all", async () => {
@@ -316,7 +316,7 @@ describe("arkwarden_health_score", () => {
     const { handlers } = setup(registerHealthScore, {
       apiUrl: "https://cloud.example",
       getText: async () => {
-        throw new arkwardenApiError(502, "Arkwarden Cloud is unreachable.");
+        throw new arkwardenApiError(502, "ArkWarden Cloud is unreachable.");
       },
     });
     const result = await handlers.get("arkwarden_health_score")!({

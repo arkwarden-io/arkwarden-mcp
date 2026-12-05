@@ -339,7 +339,7 @@ export function registerFindings(
     {
       title: "arkwarden: repo findings",
       description:
-        "List the open Terraform findings Arkwarden has recorded for a connected repository — each " +
+        "List the open Terraform findings ArkWarden has recorded for a connected repository — each " +
         "with severity, scanner source, rule id, file:line and remediation state. Use this to answer " +
         '"what is wrong with this repo\'s infrastructure" or to pick what to fix next. Suppressed ' +
         "findings, ones a re-scan has verified as fixed, and ones the engine judged not applicable or could " +
@@ -373,7 +373,7 @@ export function registerFindings(
             if (!cached) {
               throw new arkwardenApiError(
                 502,
-                "Arkwarden Cloud answered 304 Not Modified to a request that was not conditional.",
+                "ArkWarden Cloud answered 304 Not Modified to a request that was not conditional.",
                 "unexpected_not_modified",
               );
             }

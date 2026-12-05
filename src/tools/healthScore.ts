@@ -57,7 +57,7 @@ export function registerHealthScore(
       if (!parsed.isBadge) {
         throw new arkwardenApiError(
           502,
-          "Arkwarden Cloud returned an unrecognised health badge response. The result is unknown, not 'no public report': check ARKWARDEN_API_URL and retry.",
+          "ArkWarden Cloud returned an unrecognised health badge response. The result is unknown, not 'no public report': check ARKWARDEN_API_URL and retry.",
         );
       }
 
@@ -72,7 +72,7 @@ export function registerHealthScore(
 
       const summary = parsed.hasReport
         ? `${owner}/${repo}: health score ${parsed.score ?? "n/a"} · ${cleanText(parsed.postureLabel, MAX_IDENTIFIER_CHARS)}.`
-        : `${owner}/${repo}: no public Arkwarden report (repo is private, unconnected, or not yet scanned).`;
+        : `${owner}/${repo}: no public ArkWarden report (repo is private, unconnected, or not yet scanned).`;
 
       return ok(summary, structured);
     }),

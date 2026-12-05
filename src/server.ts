@@ -1,5 +1,5 @@
 /**
- * The Arkwarden MCP server factory — transport-agnostic.
+ * The ArkWarden MCP server factory — transport-agnostic.
  *
  * Both entrypoints (stdio in `stdio.ts`, Streamable HTTP in `http.ts`) build a
  * server here and then attach a transport. Keeping construction in one place is
@@ -25,17 +25,17 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
       instructions:
-        "Access to a repository's Arkwarden Cloud posture. Use arkwarden_health_score " +
+        "Access to a repository's ArkWarden Cloud posture. Use arkwarden_health_score " +
         "for a quick public read (no token), arkwarden_findings for the open Terraform findings, " +
         "arkwarden_evidence_export for signed compliance evidence, and arkwarden_verify_evidence / " +
         "arkwarden_verify_keyless (a signed evidence bundle in a directory; not offered by the hosted server) to confirm a signature. " +
         (config.enableWriteTools
-          ? "Every tool is read-only except arkwarden_remediate, which asks Arkwarden Cloud to " +
+          ? "Every tool is read-only except arkwarden_remediate, which asks ArkWarden Cloud to " +
             "dispatch a fix run that OPENS a PR for human review (it never merges; poll it with " +
             "arkwarden_remediation_status). "
           : "Every tool is read-only; write tools are disabled on this server. ") +
         "This server never touches a repo directly and holds no cloud credentials — only an " +
-        "Arkwarden org token.",
+        "ArkWarden org token.",
     },
   );
 

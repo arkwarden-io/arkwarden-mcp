@@ -44,7 +44,7 @@ export function describeApiFailure(
       return new arkwardenApiError(
         401,
         context.hosted
-          ? "Unauthorized. Arkwarden Cloud did not accept the token this client sent as its bearer. Send a valid akw_… token (Dashboard → Settings → Tokens) in the Authorization header."
+          ? "Unauthorized. ArkWarden Cloud did not accept the token this client sent as its bearer. Send a valid akw_… token (Dashboard → Settings → Tokens) in the Authorization header."
           : "Unauthorized. Set ARKWARDEN_API_TOKEN to a valid akw_… org token (Dashboard → Settings → Tokens).",
         parsed.code,
       );
@@ -52,7 +52,7 @@ export function describeApiFailure(
       return new arkwardenApiError(
         402,
         parsed.message ??
-          "Payment required — this repository or compliance framework needs a paid Arkwarden plan.",
+          "Payment required — this repository or compliance framework needs a paid ArkWarden plan.",
         parsed.code,
       );
     case 403:
@@ -71,27 +71,27 @@ export function describeApiFailure(
           ? `Unknown compliance framework${target}. Call arkwarden_crosswalk without a framework id to list the frameworks this org's plan carries.`
           : context.path?.includes("/remediations/")
             ? `Remediation not found${target}. The id may be wrong, or belong to another repository: use the remediationId arkwarden_remediate returned for this repo.`
-            : `Not found${target}. The repository may not be connected to this Arkwarden org yet, or its first report hasn't landed.`,
+            : `Not found${target}. The repository may not be connected to this ArkWarden org yet, or its first report hasn't landed.`,
         parsed.code,
       );
     case 429:
       return new arkwardenApiError(
         429,
-        "Rate limited by Arkwarden Cloud. Retry shortly.",
+        "Rate limited by ArkWarden Cloud. Retry shortly.",
         parsed.code,
       );
     default:
       if (status >= 500) {
         return new arkwardenApiError(
           status,
-          `Arkwarden Cloud returned a server error (${status}). ${parsed.message ?? "Try again later."}`,
+          `ArkWarden Cloud returned a server error (${status}). ${parsed.message ?? "Try again later."}`,
           parsed.code,
         );
       }
       return new arkwardenApiError(
         status,
         parsed.message ??
-          `Unexpected response (${status}) from Arkwarden Cloud.`,
+          `Unexpected response (${status}) from ArkWarden Cloud.`,
         parsed.code,
       );
   }

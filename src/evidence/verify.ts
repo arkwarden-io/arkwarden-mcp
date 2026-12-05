@@ -1,5 +1,5 @@
 /**
- * Offline verification of an Arkwarden evidence bundle.
+ * Offline verification of an ArkWarden evidence bundle.
  *
  * A bundle is self-contained: it embeds `content_hash` (sha256 over a canonical
  * serialization of the body) and, when signed, `signature.public_key` (SPKI PEM).
@@ -9,9 +9,9 @@
  * PROVENANCE, READ THIS: a valid signature only proves the bundle was signed by
  * *whoever's public key it embeds*. An attacker can fabricate a bundle, sign it
  * with their OWN key, and embed that key + a matching fingerprint — every
- * self-consistency check then passes. Authenticity ("this is really Arkwarden's")
+ * self-consistency check then passes. Authenticity ("this is really ArkWarden's")
  * is established ONLY by comparing the embedded `fingerprint_sha256` against
- * Arkwarden's PUBLISHED fingerprint. So `provenanceConfirmed` is true only when
+ * ArkWarden's PUBLISHED fingerprint. So `provenanceConfirmed` is true only when
  * the key's fingerprint is in a caller-supplied pin set, and `verified` requires
  * it: a self-signed bundle is only `integrityVerified`. This mirrors the Cloud `/verify` page, which
  * likewise leaves the out-of-band fingerprint comparison to the auditor.
@@ -28,10 +28,10 @@ import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 
 export interface VerificationResult {
   /** Authentic AND intact: `integrityVerified` AND the signing key matches a pinned
-   *  Arkwarden fingerprint (`provenanceConfirmed === true`). A bundle anyone could
+   *  ArkWarden fingerprint (`provenanceConfirmed === true`). A bundle anyone could
    *  have produced — signed with their own key, with no pin to contradict it — is
    *  `verified: false`, so code branching on this boolean cannot take a self-signed
-   *  bundle for Arkwarden's. */
+   *  bundle for ArkWarden's. */
   verified: boolean;
   /** Cryptographically sound, authenticity aside: the hash recomputes, a valid
    *  Ed25519 signature is present, the embedded fingerprint is the key's own, and no
@@ -44,7 +44,7 @@ export interface VerificationResult {
    *  null when the bundle carries no signature (hash-only integrity). */
   signatureValid: boolean | null;
   /** true only when the embedded fingerprint is in the caller's pin set (proves it
-   *  is genuinely Arkwarden's key); false when a pin set was given but didn't match;
+   *  is genuinely ArkWarden's key); false when a pin set was given but didn't match;
    *  null when no pin set was supplied (authenticity unverifiable here). */
   provenanceConfirmed: boolean | null;
   contentHash: string | null;
@@ -60,7 +60,7 @@ export interface VerificationResult {
      *  signature. */
     signedAt: string;
     /** sha256 of the SPKI DER of the embedded key, DERIVED here from the key — the
-     *  handle to compare against Arkwarden's published fingerprint. Never the
+     *  handle to compare against ArkWarden's published fingerprint. Never the
      *  bundle's own claim. */
     fingerprintSha256: string;
     /** `signature.fingerprint_sha256` as the bundle states it. UNSIGNED metadata: a
@@ -106,7 +106,7 @@ export function computeContentHash(bundle: Record<string, unknown>): string {
 }
 
 export interface VerifyOptions {
-  /** Arkwarden's PUBLISHED SPKI fingerprint(s) (sha256 hex). When supplied, a bundle
+  /** ArkWarden's PUBLISHED SPKI fingerprint(s) (sha256 hex). When supplied, a bundle
    *  whose embedded fingerprint matches one of these is `provenanceConfirmed: true`. */
   pinnedFingerprints?: string[];
 }
@@ -188,19 +188,19 @@ export function verifyEvidenceBundle(
           issues.push("Ed25519 signature is invalid for this content_hash.");
 
         // Authenticity: only a match against a PUBLISHED, pinned fingerprint proves
-        // the signing key is genuinely Arkwarden's. A valid self-embedded signature
+        // the signing key is genuinely ArkWarden's. A valid self-embedded signature
         // does not — an attacker can sign with their own key and embed it.
         if (pins.size === 0) {
           provenanceConfirmed = null;
           issues.push(
-            "Signature is valid against its OWN embedded key, but provenance is UNCONFIRMED — no pinned fingerprint supplied. Compare fingerprint_sha256 to Arkwarden's published key (served at /.well-known/arkwarden-evidence-keys.json on the Arkwarden Cloud origin), or pass expectedFingerprint / set ARKWARDEN_EVIDENCE_FINGERPRINTS.",
+            "Signature is valid against its OWN embedded key, but provenance is UNCONFIRMED — no pinned fingerprint supplied. Compare fingerprint_sha256 to ArkWarden's published key (served at /.well-known/arkwarden-evidence-keys.json on the ArkWarden Cloud origin), or pass expectedFingerprint / set ARKWARDEN_EVIDENCE_FINGERPRINTS.",
           );
         } else if (pins.has(normalizeFingerprint(derivedFingerprint))) {
           provenanceConfirmed = true;
         } else {
           provenanceConfirmed = false;
           issues.push(
-            "Embedded key's fingerprint is NOT in the pinned set — this bundle was NOT signed by a known Arkwarden key.",
+            "Embedded key's fingerprint is NOT in the pinned set — this bundle was NOT signed by a known ArkWarden key.",
           );
         }
 

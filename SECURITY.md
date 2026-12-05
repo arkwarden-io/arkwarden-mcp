@@ -2,7 +2,7 @@
 
 `@arkwarden/mcp` is published to npm and runs as an MCP server with tool access,
 so it is covered by the same policy, the same contact and the same timelines as
-the Arkwarden Refactor.
+the ArkWarden Refactor.
 
 ## Reporting a vulnerability
 
@@ -17,7 +17,7 @@ or email <security@arkwarden.io>. Please say that the report concerns
 Acknowledgement within 3 working days, triage within 10 working days, a
 coordinated disclosure timeline agreed with you, and severity-keyed remediation
 targets. The full policy — including the **safe-harbour terms for good-faith
-research** — is the Arkwarden Refactor's
+research** — is the ArkWarden Refactor's
 [`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md),
 which governs this package too.
 
@@ -35,7 +35,7 @@ upstream — though we do want a heads-up if our use amplifies them.
 ## Supported versions and support period
 
 Security fixes target the latest published minor line. Support period and
-update availability match the Arkwarden Refactor: **5 years** of support per minor line and
+update availability match the ArkWarden Refactor: **5 years** of support per minor line and
 **10 years** of update availability, per
 [`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md).
 

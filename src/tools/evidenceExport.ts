@@ -87,7 +87,7 @@ export function registerEvidenceExport(
         "Fetch the immutable, date-stamped compliance evidence bundle, carrying an Ed25519 signature block, for a connected " +
         "repository — per-control pass/fail verdicts mapped to a framework (Cyber Essentials by default). " +
         "This tool does not check the signature; hand the bundle to arkwarden_verify_evidence to check it " +
-        "offline (it is only AUTHENTIC when its key matches a pinned Arkwarden fingerprint). Requires ARKWARDEN_API_TOKEN with the evidence:read scope.",
+        "offline (it is only AUTHENTIC when its key matches a pinned ArkWarden fingerprint). Requires ARKWARDEN_API_TOKEN with the evidence:read scope.",
       inputSchema: z.object(inputShape),
       outputSchema: z.object(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
