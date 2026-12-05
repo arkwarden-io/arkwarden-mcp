@@ -66,54 +66,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      # The contract tests compare fixtures with the private sibling repos. Once the
-      # read-only cross-repo App exists (client id in the CROSS_REPO_APP_CLIENT_ID org
-      # variable, key in the CROSS_REPO_APP_KEY org secret), CI mints a short-lived
-      # contents:read token for just those repos, checks them out beside this one
-      # (after lint, so no scan sees them) and sets CROSS_REPO_REQUIRED, so a
-      # missing sibling fails instead of skipping.
-      - name: Token for the sibling repos
-        id: siblings
-        # Never for a pull request from a fork: its code must not run beside a
-        # private sibling. The App reads contents only, on the listed repos only.
-        if: >-
-          vars.CROSS_REPO_APP_CLIENT_ID != '' &&
-          (github.event_name != 'pull_request' ||
-           github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
-          owner: arkwarden-io
-          repositories: arkwarden-packages,arkwarden-cloud
-          permission-contents: read
-      - name: Check out arkwarden-packages
-        if: steps.siblings.outcome == 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: arkwarden-io/arkwarden-packages
-          token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/arkwarden-packages
-          persist-credentials: false
-      - name: Check out arkwarden-cloud
-        if: steps.siblings.outcome == 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: arkwarden-io/arkwarden-cloud
-          token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/arkwarden-cloud
-          persist-credentials: false
-      # The tests look one level above this repo, where checkout cannot write.
-      - name: Place the siblings beside this repo
-        if: steps.siblings.outcome == 'success'
-        run: |
-          ln -s "$PWD/.siblings/arkwarden-packages" ../arkwarden-packages
-          ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
-
       # Tests with the coverage floors enforced (see package.json).
+      # The contract tests skip here: they need the private sibling repos, which this job, running
+      # code from the pull request, never gets. The `contracts` job below runs them.
       - name: Test
-        env:
-          CROSS_REPO_REQUIRED: ${{ steps.siblings.outcome == 'success' && '1' || '' }}
         run: npm run test:coverage
 
       # Boots the built server over stdio and HTTP and calls it with a real client.
@@ -132,6 +88,67 @@ jobs:
         run: >-
           node -e "import('./dist/server.js').then((m) => { m.createServer();
           console.log('server loaded on', process.version); })"
+
+  # The contract tests compare fixtures with the private sibling repos. Reading those needs a
+  # short-lived contents:read token from the read-only cross-repo App (client id in the
+  # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), and a
+  # job that holds it must never run code a pull request supplies, whoever opened it: a branch
+  # of this repository and a dependency update are not trusted with the private source. So this
+  # job runs on a push to main only, from the merged tree, and runs only the contract tests.
+  # CROSS_REPO_REQUIRED makes a missing sibling a failure instead of a skip.
+  contracts:
+    name: contract tests (private siblings)
+    if: github.event_name == 'push' && vars.CROSS_REPO_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # Installed before the token exists, so no install script runs while it is live.
+      - run: npm ci --ignore-scripts
+
+      - name: Token for the sibling repos
+        id: siblings
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CROSS_REPO_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CROSS_REPO_APP_KEY }}
+          owner: arkwarden-io
+          repositories: arkwarden-packages,arkwarden-cloud
+          permission-contents: read
+      - name: Check out arkwarden-packages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-packages
+          token: ${{ steps.siblings.outputs.token }}
+          path: .siblings/arkwarden-packages
+          persist-credentials: false
+      - name: Check out arkwarden-cloud
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arkwarden-io/arkwarden-cloud
+          token: ${{ steps.siblings.outputs.token }}
+          path: .siblings/arkwarden-cloud
+          persist-credentials: false
+      # The tests look one level above this repo, where checkout cannot write.
+      - name: Place the siblings beside this repo
+        run: |
+          ln -s "$PWD/.siblings/arkwarden-packages" ../arkwarden-packages
+          ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
+
+      - name: Contract tests
+        env:
+          CROSS_REPO_REQUIRED: "1"
+        run: node --import tsx --test "test/*-contract.test.ts"
 
   # Mechanically enforce the SHA-pinning the workflows follow by hand: every
   # third-party `uses:` must be a full commit SHA, and the `# vX.Y.Z` comment
