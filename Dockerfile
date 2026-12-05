@@ -17,6 +17,7 @@ WORKDIR /app
 COPY package.json npm-shrinkwrap.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
 # Drop root.
 USER node
