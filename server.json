@@ -1,0 +1,59 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.arkwarden-io/arkwarden-mcp",
+  "title": "Arkwarden",
+  "description": "Terraform findings, health score and signed compliance evidence from Arkwarden Cloud.",
+  "repository": {
+    "url": "https://github.com/arkwarden-io/arkwarden-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/arkwarden-io/arkwarden-mcp#readme",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@arkwarden/mcp",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "ARKWARDEN_API_TOKEN",
+          "description": "Arkwarden Cloud org token (akw_...), minted in Dashboard > Settings > Tokens. Needed by the authenticated tools; the public health score works without it.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "ARKWARDEN_API_URL",
+          "description": "Base URL of your Arkwarden Cloud. https only, except for a loopback host.",
+          "isRequired": false,
+          "default": "https://arkwarden.io"
+        },
+        {
+          "name": "ARKWARDEN_API_TIMEOUT_MS",
+          "description": "Per-request timeout in milliseconds, digits only.",
+          "isRequired": false,
+          "default": "30000"
+        },
+        {
+          "name": "ARKWARDEN_EVIDENCE_FINGERPRINTS",
+          "description": "Extra published evidence-signing-key fingerprints (SHA-256 of the SPKI), comma or space separated, used to confirm evidence provenance.",
+          "isRequired": false
+        },
+        {
+          "name": "ARKWARDEN_MCP_ENABLE_WRITE_TOOLS",
+          "description": "Set to 1 or true to register the tools that change state in the Cloud (arkwarden_remediate). Off by default.",
+          "isRequired": false
+        },
+        {
+          "name": "ARKWARDEN_MCP_LOG_LEVEL",
+          "description": "Diagnostics threshold on stderr: debug, info, warn or error.",
+          "isRequired": false,
+          "default": "info"
+        }
+      ]
+    }
+  ]
+}
