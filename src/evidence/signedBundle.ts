@@ -7,7 +7,7 @@
  * manifest is covered by the signature because the sums list its digest, so what it says about
  * the repository, the run, the commit and each file's role and size is signed too.
  *
- * These are the rules Arkwarden Cloud applies to the same bundle when it is uploaded, written
+ * These are the rules ArkWarden Cloud applies to the same bundle when it is uploaded, written
  * again here so this verifier can be run on a copy of the files with no Cloud in the way.
  * Everything in a bundle is untrusted text: names are bare names from a short allow-list, never
  * a path.

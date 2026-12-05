@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.arkwarden-io/arkwarden-mcp",
-  "title": "Arkwarden",
-  "description": "Terraform findings, health score and signed compliance evidence from Arkwarden Cloud.",
+  "title": "ArkWarden",
+  "description": "Terraform findings, health score and signed compliance evidence from ArkWarden Cloud.",
   "repository": {
     "url": "https://github.com/arkwarden-io/arkwarden-mcp",
     "source": "github"
@@ -21,13 +21,13 @@
       "environmentVariables": [
         {
           "name": "ARKWARDEN_API_TOKEN",
-          "description": "Arkwarden Cloud org token (akw_...), minted in Dashboard > Settings > Tokens. Needed by the authenticated tools; the public health score works without it.",
+          "description": "ArkWarden Cloud org token (akw_...), minted in Dashboard > Settings > Tokens. Needed by the authenticated tools; the public health score works without it.",
           "isRequired": false,
           "isSecret": true
         },
         {
           "name": "ARKWARDEN_API_URL",
-          "description": "Base URL of your Arkwarden Cloud. https only, except for a loopback host.",
+          "description": "Base URL of your ArkWarden Cloud. https only, except for a loopback host.",
           "isRequired": false,
           "default": "https://arkwarden.io"
         },

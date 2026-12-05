@@ -152,7 +152,7 @@ test("a valid signature from an UNPINNED key is untrusted, not verified", () => 
     pinnedFingerprints: ["00".repeat(32)],
   });
   assert.equal(result.signatureValid, true); // self-consistent…
-  assert.equal(result.provenanceConfirmed, false); // …but not Arkwarden's key
+  assert.equal(result.provenanceConfirmed, false); // …but not ArkWarden's key
   assert.equal(result.integrityVerified, false);
   assert.equal(result.verified, false); // so NOT verified
   assert.ok(result.issues.some((i) => /NOT in the pinned set/i.test(i)));
@@ -238,7 +238,7 @@ test("a self-signed bundle with no pin is not verified, only integrity-verified"
 });
 
 test("a claimed fingerprint that is not the key's own fails verification and is not reported as the key's", () => {
-  // A forger signs with a fresh key but claims Arkwarden's genuine fingerprint,
+  // A forger signs with a fresh key but claims ArkWarden's genuine fingerprint,
   // so anyone comparing the reported field with the published value would be fooled.
   const genuine = fingerprintOf(buildSignedBundle());
   const forged = buildSignedBundle();

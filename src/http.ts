@@ -5,7 +5,7 @@
  * its options from the environment, refuses an unsafe bind, and listens.
  *
  * Security posture:
- *   - Every /mcp request must carry the caller's OWN Arkwarden token as the
+ *   - Every /mcp request must carry the caller's OWN ArkWarden token as the
  *     bearer, and that token is what the Cloud is asked with. The server holds no
  *     token of its own (ARKWARDEN_API_TOKEN is ignored here, and so is the retired
  *     ARKWARDEN_MCP_AUTH_TOKEN), so there is no shared identity to fall back on and
@@ -127,7 +127,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     url: `http://${BIND_ADDRESS}:${PORT}/mcp`,
     bind: BIND_ADDRESS,
     protocol: "2026-07-28",
-    auth: "each client's own Arkwarden token as the bearer",
+    auth: "each client's own ArkWarden token as the bearer",
     apiUrl: config.apiUrl,
     allowedHosts:
       allowedHosts.length > 0

@@ -1,9 +1,9 @@
 /**
- * Built-in pin set: Arkwarden Cloud's PUBLISHED evidence-signing SPKI
+ * Built-in pin set: ArkWarden Cloud's PUBLISHED evidence-signing SPKI
  * fingerprint(s), as sha256 hex. Baking them in means a zero-config user gets
  * `provenanceConfirmed: true` for a genuine bundle without having to hunt down
  * and pass a fingerprint by hand — the difference between "signed by someone" and
- * "genuinely Arkwarden's". Without a default pin, the strongest verdict a
+ * "genuinely ArkWarden's". Without a default pin, the strongest verdict a
  * zero-config verify can reach is "provenance unconfirmed", which undercuts the
  * whole signed-evidence guarantee.
  *
@@ -20,11 +20,11 @@
  * ⚠️ SECURITY-CRITICAL. A wrong value here silently downgrades every zero-config
  * verification to "provenance unconfirmed", or — far worse — could confirm an
  * attacker's key as authentic. Only add a fingerprint you have verified
- * out-of-band against Arkwarden's published key. Leave the list EMPTY rather than
+ * out-of-band against ArkWarden's published key. Leave the list EMPTY rather than
  * guessing: an empty default is safe (falls back to "unconfirmed"); a wrong entry
  * is not.
  */
 export const DEFAULT_EVIDENCE_FINGERPRINTS: readonly string[] = [
-  // Arkwarden Cloud production evidence-signing key:
+  // ArkWarden Cloud production evidence-signing key:
   // "<paste the sha256-hex SPKI fingerprint of the published EVIDENCE_SIGNING_KEY here>",
 ];

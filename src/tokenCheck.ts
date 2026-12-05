@@ -1,5 +1,5 @@
 /**
- * Does Arkwarden Cloud accept this token? The hosted transport asks once per token,
+ * Does ArkWarden Cloud accept this token? The hosted transport asks once per token,
  * before it reads a body or builds a server, so a made-up `akw_…` string never gets
  * to run a tool.
  *

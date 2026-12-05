@@ -1,5 +1,5 @@
 /**
- * Thin, typed client over the Arkwarden Cloud Action-backend API.
+ * Thin, typed client over the ArkWarden Cloud Action-backend API.
  *
  * Only the READ endpoints an IDE agent needs are exposed here — this client is
  * deliberately incapable of the write/ingest routes (report, learnings, tokens).
@@ -159,7 +159,7 @@ export class arkwardenClient {
       throw new arkwardenApiError(
         401,
         this.config.hosted
-          ? "No token reached Arkwarden Cloud. Send your own akw_… token (Dashboard → Settings → Tokens) as the bearer in the Authorization header."
+          ? "No token reached ArkWarden Cloud. Send your own akw_… token (Dashboard → Settings → Tokens) as the bearer in the Authorization header."
           : "No ARKWARDEN_API_TOKEN configured. Paste an akw_… org token from Dashboard → Settings → Tokens into the server's environment.",
         "missing_token",
       );
@@ -210,7 +210,7 @@ export class arkwardenClient {
         await response.body?.cancel().catch(() => undefined);
         throw new arkwardenApiError(
           502,
-          `Arkwarden Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check ARKWARDEN_API_URL: it should be the final address, not one that redirects.`,
+          `ArkWarden Cloud answered ${options.path} with a redirect (${response.status}), which is not followed. Check ARKWARDEN_API_URL: it should be the final address, not one that redirects.`,
           "redirect",
         );
       }
@@ -229,7 +229,7 @@ export class arkwardenClient {
       if (text === null) {
         throw new arkwardenApiError(
           502,
-          `Arkwarden Cloud's response for ${options.path} is larger than ${MAX_RESPONSE_BYTES / (1024 * 1024)} MB and was not read.`,
+          `ArkWarden Cloud's response for ${options.path} is larger than ${MAX_RESPONSE_BYTES / (1024 * 1024)} MB and was not read.`,
           "too_large",
         );
       }
@@ -242,7 +242,7 @@ export class arkwardenClient {
       } catch {
         throw new arkwardenApiError(
           502,
-          `Arkwarden Cloud returned a non-JSON body for ${options.path}.`,
+          `ArkWarden Cloud returned a non-JSON body for ${options.path}.`,
           "bad_json",
         );
       }
@@ -252,13 +252,13 @@ export class arkwardenClient {
       if (error instanceof Error && error.name === "AbortError") {
         throw new arkwardenApiError(
           504,
-          `Request to Arkwarden Cloud timed out after ${this.config.timeoutMs}ms (${url}).`,
+          `Request to ArkWarden Cloud timed out after ${this.config.timeoutMs}ms (${url}).`,
           "timeout",
         );
       }
       throw new arkwardenApiError(
         502,
-        `Could not reach Arkwarden Cloud at ${this.config.apiUrl}. Check ARKWARDEN_API_URL and connectivity. (${redactToken(
+        `Could not reach ArkWarden Cloud at ${this.config.apiUrl}. Check ARKWARDEN_API_URL and connectivity. (${redactToken(
           error instanceof Error ? error.message : String(error),
           this.config.apiToken,
         )})`,

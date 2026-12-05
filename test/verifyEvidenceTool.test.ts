@@ -58,7 +58,7 @@ test("an engine-shaped bundle is flagged as possibly the wrong verifier, not as 
   const text = result.content[0]?.text ?? "";
 
   assert.match(text, /POSSIBLY THE WRONG VERIFIER/);
-  assert.match(text, /may be an Arkwarden ENGINE bundle/);
+  assert.match(text, /may be an ArkWarden ENGINE bundle/);
   assert.match(text, /detached/i);
   // Name the sibling file the auditor actually has on disk, and the tool that reads it.
   assert.match(text, /arkwarden-evidence\.json\.sig/);
@@ -119,7 +119,7 @@ test("the engine note quotes the attacker-controlled file name bounded and inert
 /* -------------------------------------------------------------------------- *
  * Pin sources. `expectedFingerprint` arrives in the same call as the bundle, so
  * whoever chose the bundle can choose it too: a key that matches ONLY it is
- * "the key the caller named", never Arkwarden provenance.
+ * "the key the caller named", never ArkWarden provenance.
  * -------------------------------------------------------------------------- */
 
 function signedBundle(): { bundle: Record<string, unknown>; fingerprint: string } {
@@ -152,9 +152,9 @@ test("a key matching ONLY the caller's expectedFingerprint is not reported as AU
   const text = result.content[0]?.text ?? "";
 
   assert.doesNotMatch(text, /AUTHENTIC/);
-  assert.doesNotMatch(text, /pinned Arkwarden key/);
+  assert.doesNotMatch(text, /pinned ArkWarden key/);
   assert.match(text, /matches the expectedFingerprint the caller supplied/);
-  assert.match(text, /NOT a published Arkwarden pin/);
+  assert.match(text, /NOT a published ArkWarden pin/);
   assert.equal(result.structuredContent?.pinSource, "caller");
   assert.equal(result.structuredContent?.provenanceConfirmed, false);
   assert.equal(result.structuredContent?.verified, false);

@@ -1,5 +1,5 @@
 <!--
-Thanks for contributing to the Arkwarden MCP server! Please keep the diff minimal
+Thanks for contributing to the ArkWarden MCP server! Please keep the diff minimal
 and scoped to one concern. See CONTRIBUTING.md for the full guide.
 -->
 

@@ -3,7 +3,7 @@
  * public keyless bundle: the checksums file of a release (anchore/syft v1.57.2) and the
  * `.sigstore.json` its GitHub Actions release workflow signed it with. It is the same shape as the
  * evidence an engine signs (a SHA256SUMS text and a message-signature bundle over its exact bytes).
- * The fixtures are copies of the ones Arkwarden Cloud tests its own verifier with.
+ * The fixtures are copies of the ones ArkWarden Cloud tests its own verifier with.
  *
  * Nothing here reaches the network: the trusted root is the one shipped inside `@sigstore/tuf`
  * (`forceCache`), read through a throwaway cache directory.

@@ -1,4 +1,4 @@
-/** Register every Arkwarden tool onto a server instance. */
+/** Register every ArkWarden tool onto a server instance. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { arkwardenClient } from "../api/client.js";

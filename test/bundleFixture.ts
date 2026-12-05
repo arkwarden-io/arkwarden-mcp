@@ -1,5 +1,5 @@
 /**
- * A signed evidence bundle on disk, written the way the Arkwarden Refactor and the Import Action write
+ * A signed evidence bundle on disk, written the way the ArkWarden Refactor and the Import Action write
  * it (a flat directory, `manifest.json`, `SHA256SUMS` in sha256sum format), with a stand-in signature
  * verifier that answers like Sigstore would for a certificate issued to this run. The Sigstore
  * cryptography itself is tested against a real public bundle in sigstoreVerify.test.ts; here it is the

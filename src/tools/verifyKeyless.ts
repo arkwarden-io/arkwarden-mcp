@@ -1,5 +1,5 @@
 /**
- * arkwarden_verify_keyless — verify a SIGNED EVIDENCE BUNDLE: the flat directory the Arkwarden
+ * arkwarden_verify_keyless — verify a SIGNED EVIDENCE BUNDLE: the flat directory the ArkWarden
  * Action (Refactor and Import) writes when keyless signing is on, holding the evidence files, a
  * `manifest.json`, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Complements
  * arkwarden_verify_evidence (Ed25519, offline, fingerprint-pinned): this checks a workflow-identity
@@ -139,7 +139,7 @@ export function registerVerifyKeyless(
     {
       title: "arkwarden: verify a signed evidence bundle",
       description:
-        "Verify a signed evidence bundle: the directory the Arkwarden Refactor writes with keyless signing on " +
+        "Verify a signed evidence bundle: the directory the ArkWarden Refactor writes with keyless signing on " +
         "(manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files). Checks the Sigstore message " +
         "signature over SHA256SUMS (a DSSE attestation is refused), that the signing GitHub Actions workflow is the " +
         "repository you name (and the workflow file and ref, when given), that its certificate was issued for the " +
