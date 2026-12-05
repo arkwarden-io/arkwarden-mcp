@@ -8,7 +8,7 @@
  * transport, and that a hosted server does not offer it at all.
  */
 import assert from "node:assert/strict";
-import { symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -37,7 +37,9 @@ interface Registered {
   config: { annotations?: Record<string, unknown>; inputSchema: z.ZodType; outputSchema: z.ZodType; description: string };
 }
 
-function setup(deps: BundleDeps = { verifySignature: acceptingVerifier() }): Registered {
+function setup(given: BundleDeps = { verifySignature: acceptingVerifier() }): Registered {
+  // The tool reads only under a root; the tests' root is their own temporary directory.
+  const deps: BundleDeps = { ...(tmp ? { root: tmp.dir } : {}), ...given };
   let registered: Registered | undefined;
   const server = {
     registerTool: (name: string, config: Registered["config"], run: Handler) => {
@@ -55,6 +57,63 @@ beforeEach(() => {
   tmp = tempDir();
 });
 afterEach(() => tmp.cleanup());
+
+describe("arkwarden_verify_keyless confines the directory to its root", () => {
+  it("refuses a directory outside the root without naming anything in it", async () => {
+    const outside = tempDir();
+    try {
+      writeFileSync(join(outside.dir, "secret-name.txt"), "x");
+      writeBundle(tmp.dir);
+      const { run } = setup();
+      const result = await run({ directory: outside.dir, repository: REPOSITORY });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0]!.text, /outside/);
+      assert.doesNotMatch(JSON.stringify(result), /secret-name/);
+    } finally {
+      outside.cleanup();
+    }
+  });
+
+  it("answers an absent path outside the root like a present one, so it is no existence oracle", async () => {
+    const { run } = setup();
+    const absent = await run({ directory: join(tmp.dir, "..", "x"), repository: REPOSITORY });
+    const absent2 = await run({ directory: "/nonexistent-dir-for-test", repository: REPOSITORY });
+    const present = await run({ directory: "/", repository: REPOSITORY });
+    assert.equal(absent2.content[0]!.text, present.content[0]!.text);
+    assert.equal(absent.isError, true);
+  });
+
+  it("refuses a UNC or device path before touching the file system", async () => {
+    const { run } = setup();
+    for (const directory of ["\\\\attacker\\share\\bundle", "//attacker/share/bundle", "\\\\?\\C:\\bundle", "\\\\.\\pipe\\x"]) {
+      const result = await run({ directory, repository: REPOSITORY });
+      assert.equal(result.isError, true, directory);
+      assert.match(result.content[0]!.text, /network share or device/, directory);
+    }
+  });
+
+  it("refuses a directory under the root that is reached through a link out of it", async () => {
+    const outside = tempDir();
+    try {
+      mkdirSync(join(tmp.dir, "inner"));
+      symlinkSync(outside.dir, join(tmp.dir, "inner", "via"));
+      const { run } = setup();
+      const result = await run({ directory: join(tmp.dir, "inner", "via", "."), repository: REPOSITORY });
+      assert.equal(result.isError, true);
+      const through = await run({ directory: join(tmp.dir, "inner", "via"), repository: REPOSITORY });
+      assert.equal(through.isError, true);
+    } finally {
+      outside.cleanup();
+    }
+  });
+
+  it("lists no file names when there is no SHA256SUMS to compare them with", async () => {
+    writeFileSync(join(tmp.dir, "just-a-file.txt"), "x");
+    const { run } = setup();
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
+    assert.deepEqual((result.structuredContent?.files as { extra: string[] } | undefined)?.extra, []);
+  });
+});
 
 describe("arkwarden_verify_keyless", () => {
   it("is read-only and open-world (it may reach the Sigstore TUF root)", () => {
@@ -145,16 +204,11 @@ describe("arkwarden_verify_keyless", () => {
     assert.equal(missing.structuredContent, undefined);
 
     writeBundle(tmp.dir);
-    const holder = tempDir();
-    try {
-      const link = join(holder.dir, "link");
-      symlinkSync(tmp.dir, link);
-      const linked = await run({ directory: link, repository: REPOSITORY });
-      assert.equal(linked.isError, true);
-      assert.match(linked.content[0]!.text, /symbolic link/);
-    } finally {
-      holder.cleanup();
-    }
+    const link = join(tmp.dir, "link");
+    symlinkSync(tmp.dir, link);
+    const linked = await run({ directory: link, repository: REPOSITORY });
+    assert.equal(linked.isError, true);
+    assert.match(linked.content[0]!.text, /symbolic link/);
     const dots = await run({ directory: `${tmp.dir}/../x`, repository: REPOSITORY });
     assert.equal(dots.isError, true);
     assert.match(dots.content[0]!.text, /'\.\.' segment/);

@@ -12,7 +12,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
+import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { fail, guard, ok, repoInputShape } from "./shared.js";
 
 interface RunContextResponse {
@@ -40,7 +40,7 @@ const outputShape = {
   settings: z
     .unknown()
     .describe(
-      "The repo's stored Arkwarden settings, or null. Untrusted data from the Cloud, passed through whole.",
+      "The repo's stored Arkwarden settings, or null. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
     ),
 } as const;
 
@@ -86,7 +86,8 @@ export function registerRunContext(
         requiredControls: Array.isArray(data.requiredControls)
           ? data.requiredControls.slice(0, 200).map((c) => cleanText(String(c), MAX_IDENTIFIER_CHARS))
           : [],
-        settings: data.settings ?? null,
+        // Every string and key cleaned and the whole bounded, like all other Cloud text.
+        settings: cleanDeep(data.settings ?? null, CLOUD_OBJECT_LIMITS).value,
       };
 
       const summary = [

@@ -1136,3 +1136,129 @@ describe("the API contract of the outer app", () => {
     assert.equal((await fetch(`${url}/healthz`)).headers.get("x-powered-by"), null);
   });
 });
+
+/** One request to any path and method, with any headers (Host included). */
+function rawRequest(
+  port: number,
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<{ status: number; text: string; connection: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, text, connection: String(res.headers.connection ?? "") }),
+      );
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+describe("a request that is not for /mcp never reaches the body parser", () => {
+  it("answers 404 to a malformed JSON body on an unknown path, not a -32700 parse error", async () => {
+    const { port } = await start();
+    const res = await rawRequest(
+      port,
+      "POST",
+      "/nope",
+      { host: `127.0.0.1:${port}`, "content-type": "application/json" },
+      "{not json",
+    );
+    assert.equal(res.status, 404);
+    assert.doesNotMatch(res.text, /-32700|Parse error/);
+    assert.equal(res.connection, "close");
+  });
+
+  it("answers an over-limit JSON body posted to /healthz 404 without parsing it", async () => {
+    const { port } = await start();
+    const res = await rawRequest(
+      port,
+      "POST",
+      "/healthz",
+      { host: `127.0.0.1:${port}`, "content-type": "application/json" },
+      JSON.stringify({ pad: "x".repeat(5 * 1024 * 1024) }),
+    );
+    assert.equal(res.status, 404);
+    assert.doesNotMatch(res.text, /entity|too large|-32603/);
+  });
+
+  it("still answers GET /healthz", async () => {
+    const { url } = await start();
+    assert.equal((await fetch(`${url}/healthz`)).status, 200);
+  });
+});
+
+describe("Host and Origin are checked before the token is put to the Cloud", () => {
+  it("answers a rebound Host 403 without asking the Cloud about the token", async () => {
+    const cloud = await startCloud();
+    const { port } = await start({ config: { ...config, apiUrl: cloud.url } });
+    const res = await rawRequest(
+      port,
+      "POST",
+      "/mcp",
+      {
+        host: "evil.example",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...bearer(TOKEN_B),
+      },
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    );
+    assert.equal(res.status, 403);
+    assert.equal(cloud.probes.length, 0, "no whoami call for a refused Host");
+  });
+
+  it("answers a disallowed Origin 403 without asking the Cloud about the token", async () => {
+    const cloud = await startCloud();
+    const { port } = await start({ config: { ...config, apiUrl: cloud.url } });
+    const res = await rawRequest(
+      port,
+      "POST",
+      "/mcp",
+      {
+        host: `127.0.0.1:${port}`,
+        origin: "https://evil.example",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...bearer(TOKEN_B),
+      },
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    );
+    assert.equal(res.status, 403);
+    assert.equal(cloud.probes.length, 0, "no whoami call for a refused Origin");
+  });
+});
+
+describe("one address holds only its share of the in-flight slots", () => {
+  it("refuses a request once the address has used its share, whatever tokens it sends", async () => {
+    const { port } = await start({ maxInflight: 6, maxInflightPerClient: 6, maxInflightPerAddress: 2 });
+    for (const token of [TOKEN_A, TOKEN_B]) {
+      await new Promise<void>((resolve) => {
+        const req = httpRequest(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: { "content-type": "application/json", "content-length": "1000000", ...bearer(token) },
+          },
+          (res) => res.resume(),
+        );
+        req.on("error", () => {});
+        req.write(" ", () => resolve());
+        after(() => void req.destroy());
+      });
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    const third = await rawPost(port, { host: `127.0.0.1:${port}`, ...bearer(TOKEN_NO_READ) });
+    assert.equal(third.status, 429, "a third token from the same address is over the address's share");
+    assert.match(third.text, /address/);
+  });
+});

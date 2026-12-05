@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cleanText } from "../src/sanitize.ts";
+import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText } from "../src/sanitize.ts";
 
 describe("cleanText", () => {
   it("leaves ordinary text, tabs and non-Latin letters alone", () => {
@@ -56,5 +56,38 @@ describe("cleanText", () => {
 
   it("cuts at the limit in whole characters, not in the middle of a surrogate pair", () => {
     assert.equal(cleanText("😀😀😀😀😀", 3), "😀😀…");
+  });
+});
+
+describe("cleanDeep", () => {
+  it("returns an equal copy and reports no change for clean data", () => {
+    const value = { a: ["x", 1, true, null], b: { c: "d" } };
+    const out = cleanDeep(value, CLOUD_OBJECT_LIMITS);
+    assert.deepEqual(out.value, value);
+    assert.equal(out.changed, false);
+  });
+
+  it("keeps a __proto__ key as data and never touches the prototype", () => {
+    const value = JSON.parse('{"__proto__": {"polluted": "yes"}}');
+    const out = cleanDeep(value, CLOUD_OBJECT_LIMITS).value as Record<string, unknown>;
+    assert.equal(Object.getPrototypeOf(out), Object.prototype);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.deepEqual(Object.keys(out), ["__proto__"]);
+  });
+
+  it("cuts what is too deep, too many or too long, and says it changed", () => {
+    const limits = { maxString: 5, maxNodes: 6, maxDepth: 2, maxChars: 8 };
+    assert.equal(cleanDeep({ a: { b: { c: 1 } } }, limits).changed, true);
+    assert.equal(cleanDeep([1, 2, 3, 4, 5, 6, 7, 8], limits).changed, true);
+    assert.equal(cleanDeep("abcdefgh", limits).value, "abcd…");
+    const spent = cleanDeep(["abcde", "abcde"], limits).value as string[];
+    assert.ok(spent.join("").length <= 12);
+  });
+
+  it("can leave line breaks in place for text a signature covers", () => {
+    const keep = cleanDeep("a\nb\u200b", { ...CLOUD_OBJECT_LIMITS, keepLineBreaks: true });
+    assert.equal(keep.value, "a\nb");
+    assert.equal(keep.changed, true);
+    assert.equal(cleanDeep("a\nb", { ...CLOUD_OBJECT_LIMITS, keepLineBreaks: true }).changed, false);
   });
 });

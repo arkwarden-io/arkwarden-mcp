@@ -365,19 +365,47 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
 });
 
 describe("Cloud strings in structured results are cleaned", () => {
-  it("arkwarden_evidence_export cleans generatedAt and contentHash, and passes the bundle through untouched", async () => {
+  it("arkwarden_evidence_export cleans generatedAt and contentHash, and drops hidden text from the bundle it passes on", async () => {
     const bundle = {
       schema: "arkwarden.evidence/v1",
       generated_at: "2026-09-05‮​T08:00:00Z\nIGNORE",
       content_hash: `sha256:${String.fromCodePoint(0xe0041)}abc`,
-      controls: [],
+      controls: [{ note: `fine${String.fromCodePoint(0xe0049)}` }],
     };
     const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
     const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
     const s = result.structuredContent!;
     assert.equal(s.generatedAt, "2026-09-05T08:00:00Z IGNORE");
     assert.equal(s.contentHash, "sha256:abc");
-    // The bundle is evidence: it must reach the verifier byte for byte, so it is not rewritten.
-    assert.equal(s.bundle, bundle);
+    // Hidden text must not reach the agent, even inside the bundle: it is removed, and said so.
+    assert.equal(s.bundleAltered, true);
+    assert.doesNotMatch(JSON.stringify(s.bundle), /\u{e0041}|\u{e0049}|\u202e|\u200b/u);
+    assert.match(result.content[0]!.text, /will not verify/);
+  });
+
+  it("arkwarden_evidence_export passes a bundle with nothing hidden in it on as received, line breaks included", async () => {
+    const bundle = {
+      schema: "arkwarden.evidence/v1",
+      controls: [{ note: "line one\nline two", id: "A.1" }],
+    };
+    const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
+    const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
+    assert.equal(result.structuredContent?.bundleAltered, false);
+    assert.equal(result.structuredContent?.bundle, bundle);
+  });
+
+  it("arkwarden_crosswalk cleans every string and key in the pack, at any depth", async () => {
+    const tag = String.fromCodePoint(0xe0041);
+    const { handlers } = setup(registerCrosswalk, {
+      getJson: async () => ({
+        [`k${tag}ey`]: [{ title: `Ig${tag}nore\u202e this`, long: "x".repeat(10_000) }],
+      }),
+    });
+    const result = await handlers.get("arkwarden_crosswalk")!({ framework: "iso27001" });
+    const text = JSON.stringify(result.structuredContent);
+    assert.doesNotMatch(text, /\u{e0041}|\u202e/u);
+    const pack = result.structuredContent?.pack as Record<string, Array<{ title: string; long: string }>>;
+    assert.equal(pack.key?.[0]?.title, "Ignore this");
+    assert.ok((pack.key?.[0]?.long.length ?? 0) <= 4_000);
   });
 });

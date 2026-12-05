@@ -29,7 +29,11 @@
  * flood of made-up tokens from it is refused 429 and leaves the Cloud-check slots to others.
  */
 
-import { createMcpExpressApp } from "@modelcontextprotocol/express";
+import {
+  createMcpExpressApp,
+  hostHeaderValidation,
+  originValidation,
+} from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import {
   type AuthInfo,
@@ -71,6 +75,10 @@ export interface HttpAppOptions {
   /** Cap on simultaneous in-flight /mcp requests for ONE token, so one caller cannot
    *  take every slot. Default a quarter of `maxInflight`, at least one. */
   maxInflightPerClient?: number;
+  /** Cap on simultaneous in-flight /mcp requests from ONE address (see `trustedProxyHops`),
+   *  whatever tokens it sends, so a caller holding several valid tokens cannot take every
+   *  slot either. Default half of `maxInflight`, at least one. */
+  maxInflightPerAddress?: number;
   /** Reverse proxies in front of this server (default 0: no forwarded header is read).
    *  With N > 0 a request's address for the per-address token-check limit is the Nth entry
    *  from the right of `X-Forwarded-For`; see `clientAddress`. */
@@ -90,6 +98,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   const maxInflightPerClient = Math.min(
     maxInflight,
     options.maxInflightPerClient ?? Math.max(1, Math.ceil(maxInflight / 4)),
+  );
+  const maxInflightPerAddress = Math.min(
+    maxInflight,
+    options.maxInflightPerAddress ?? Math.max(1, Math.ceil(maxInflight / 2)),
   );
   const trustedProxyHops = options.trustedProxyHops ?? 0;
   const verifier = createTokenVerifier({ ...options.tokenCheck, config });
@@ -115,9 +127,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     allowedOrigins.length > 0
       ? allowedOrigins.map((origin) => new URL(origin).hostname)
       : loopbackHostnames;
-  // The SDK app owns Host/Origin validation and the JSON body parser. It is
-  // mounted LAST, behind `app` below, so CORS, the bearer gate and the in-flight
-  // cap all run before a single byte of a body is read or parsed.
+  // The SDK app owns the JSON body parser (and repeats Host/Origin validation). It is
+  // mounted LAST, behind `app` below, and only for /mcp, so Host/Origin validation, CORS,
+  // the bearer gate and the in-flight cap all run before a single byte of a body is read
+  // or parsed, and no other path reaches the parser at all.
   const sdkApp = createMcpExpressApp({
     host,
     ...(hostnames.length > 0 ? { allowedHosts: hostnames } : {}),
@@ -156,6 +169,21 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       return;
     }
     next();
+  });
+
+  // Host and Origin (DNS-rebinding protection) are the first decision for every request
+  // after the preflight answer above: a rebound page must not cost a Cloud token check,
+  // an address's check budget or an in-flight slot, and gets no body read. The lists are the
+  // ones the SDK app is given below; an empty list means no validation, as there.
+  if (hostnames.length > 0) app.use(hostHeaderValidation(hostnames));
+  if (allowedOriginHostnames.length > 0) app.use(originValidation(allowedOriginHostnames));
+
+  // Liveness probe (for a container platform's healthcheck). Answered here, ahead of the
+  // SDK app, so a body sent to it is never parsed.
+  // Says nothing about configuration: an unauthenticated caller learns only that
+  // the process is up.
+  app.get("/healthz", (_req, res) => {
+    res.json({ status: "ok", service: "arkwarden-mcp" });
   });
 
   // A refusal before any body is read: the unread body is not drained for a caller
@@ -231,24 +259,33 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     next();
   });
 
-  // Liveness probe (for a container platform's healthcheck).
-  // Says nothing about configuration: an unauthenticated caller learns only that
-  // the process is up.
-  sdkApp.get("/healthz", (_req, res) => {
-    res.json({ status: "ok", service: "arkwarden-mcp" });
-  });
-
   // Cap simultaneous in-flight requests so a flood can't exhaust memory. With
   // no sessions, concurrency is the only thing to bound. One token may hold only a
   // share of the slots, so a single caller (or a script gone wrong) cannot starve
   // the others; the share is counted by a hash of the token, never the token.
+  // The same goes for one address, however many tokens it holds: a principal with several
+  // valid tokens would otherwise take every slot with stalled bodies.
   let inflight = 0;
   const inflightByClient = new Map<string, number>();
+  const inflightByAddress = new Map<string, number>();
+  const release = (map: Map<string, number>, key: string): void => {
+    const left = (map.get(key) ?? 1) - 1;
+    if (left > 0) map.set(key, left);
+    else map.delete(key);
+  };
   app.use("/mcp", (req, res, next) => {
     const client = tokenKey((req as AuthedRequest).auth?.token ?? "");
     const mine = inflightByClient.get(client) ?? 0;
+    const address = clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustedProxyHops);
+    const fromAddress = inflightByAddress.get(address) ?? 0;
     if (inflight >= maxInflight) {
       refuse(res, 503, -32000, "Server at capacity; try again later.");
+      return;
+    }
+    if (fromAddress >= maxInflightPerAddress) {
+      refuse(res, 429, -32000, "Too many concurrent requests from this address; wait for one to finish.", {
+        "Retry-After": "1",
+      });
       return;
     }
     if (mine >= maxInflightPerClient) {
@@ -259,11 +296,11 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     }
     inflight += 1;
     inflightByClient.set(client, mine + 1);
+    inflightByAddress.set(address, fromAddress + 1);
     res.once("close", () => {
       inflight -= 1;
-      const left = (inflightByClient.get(client) ?? 1) - 1;
-      if (left > 0) inflightByClient.set(client, left);
-      else inflightByClient.delete(client);
+      release(inflightByClient, client);
+      release(inflightByAddress, address);
     });
     next();
   });
@@ -316,7 +353,18 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   };
   sdkApp.use(onError);
 
-  // Everything above this line ran before the parser; the SDK app comes last.
+  // Everything above this line ran before the parser; the SDK app comes last, and is
+  // reached by /mcp alone (the gate above covers it and everything under it). Any other
+  // path is refused here with its body unread, so nothing unauthenticated is buffered or
+  // parsed on a path that has no use for a body.
+  app.use((req, res, next) => {
+    if (req.path === "/mcp" || req.path.startsWith("/mcp/")) {
+      next();
+      return;
+    }
+    res.set("Connection", "close");
+    res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Not found." }, id: null });
+  });
   app.use(sdkApp);
 
   return { app, close: () => handler.close() };

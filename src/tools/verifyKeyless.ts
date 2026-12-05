@@ -25,6 +25,15 @@ function bundleVerdict(result: BundleVerification): string {
   return `VERIFIED — signed by ${result.identity ?? "a GitHub Actions workflow"}; the certificate was issued for commit ${result.manifest?.commit ?? "?"} and workflow run ${result.manifest?.workflowRunId ?? "?"}; ${files}.`;
 }
 
+/**
+ * The folder a bundle directory must be inside: `ARKWARDEN_MCP_BUNDLE_ROOT`, else the directory the
+ * server was started in (an IDE starts it in the workspace). The model names the directory, so it is
+ * never the whole reach of the server's file access.
+ */
+function bundleRoot(): string {
+  return process.env.ARKWARDEN_MCP_BUNDLE_ROOT?.trim() || process.cwd();
+}
+
 /** The ref a pinned workflow is expected on when the caller names none. */
 const DEFAULT_REF = "refs/heads/main";
 
@@ -93,7 +102,7 @@ const inputShape = {
     .min(1)
     .max(4096)
     .describe(
-      "The signed evidence bundle: a flat directory on the machine this server runs on, holding manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files. Links and '..' segments are refused; nothing outside the directory is read.",
+      "The signed evidence bundle: a flat directory on the machine this server runs on, holding manifest.json, SHA256SUMS, SHA256SUMS.sigstore.json and the evidence files. It must be inside the folder the server was started in (or ARKWARDEN_MCP_BUNDLE_ROOT). Links, '..' segments and network-share paths are refused; nothing outside the directory is read.",
     ),
   repository: z
     .string()
@@ -135,7 +144,7 @@ export function registerVerifyKeyless(
         "signature over SHA256SUMS (a DSSE attestation is refused), that the signing GitHub Actions workflow is the " +
         "repository you name (and the workflow file and ref, when given), that its certificate was issued for the " +
         "manifest's commit and workflow run, and re-hashes every file: it reports missing, extra and changed files. " +
-        "Reads the directory on the machine the server runs on; symbolic links and '..' are refused. May call the " +
+        "Reads the directory on the machine the server runs on, which must be inside the server's bundle root; symbolic links and '..' are refused. May call the " +
         "network (Sigstore TUF trust root) and falls back to the shipped root. For the Ed25519 tier use " +
         "arkwarden_verify_evidence.",
       inputSchema: z.strictObject(inputShape),
@@ -148,7 +157,7 @@ export function registerVerifyKeyless(
         result = await verifyEvidenceBundle(
           directory,
           { repository, workflow, ref: ref ?? (workflow ? DEFAULT_REF : undefined) },
-          deps,
+          { ...deps, root: deps.root ?? bundleRoot() },
         );
       } catch (error) {
         if (error instanceof KeylessUnavailableError || error instanceof BundleDirectoryError) {
