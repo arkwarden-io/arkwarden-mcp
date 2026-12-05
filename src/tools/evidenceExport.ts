@@ -10,7 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
+import { cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface EvidenceBundle {
@@ -30,6 +30,16 @@ const bundleSchema = z.looseObject({
   controls: z.array(z.unknown()),
 });
 
+/** A bundle is signed over its exact bytes, so it is passed on as received unless something hidden or
+ *  oversized is in it. These are far above anything a real bundle holds (the response itself is capped). */
+const BUNDLE_LIMITS = {
+  maxString: 100_000,
+  maxNodes: 500_000,
+  maxDepth: 64,
+  maxChars: 20_000_000,
+  keepLineBreaks: true,
+};
+
 const outputShape = {
   owner: z.string(),
   repo: z.string(),
@@ -46,7 +56,12 @@ const outputShape = {
   bundle: z
     .unknown()
     .describe(
-      "The full evidence bundle — pass to arkwarden_verify_evidence.",
+      "The full evidence bundle — pass to arkwarden_verify_evidence. As received, unless bundleAltered.",
+    ),
+  bundleAltered: z
+    .boolean()
+    .describe(
+      "The bundle held hidden or control characters, or text too long to pass on, and they were removed or cut from `bundle`. Its signature will not verify; treat the export as suspect.",
     ),
 } as const;
 
@@ -85,7 +100,10 @@ export function registerEvidenceExport(
         repo,
       });
       parseCloudResponse(bundleSchema, raw, "evidence bundle");
-      const bundle = raw as EvidenceBundle;
+      // Hidden text (Unicode tags, bidirectional or zero-width characters) must not reach the agent,
+      // but a bundle is signed over its exact bytes, so it goes on untouched when nothing is hidden.
+      const deep = cleanDeep(raw, BUNDLE_LIMITS);
+      const bundle = (deep.changed ? deep.value : raw) as EvidenceBundle;
 
       // Sanitize the pass-through summary to Record<string,number>: the strict
       // output schema would otherwise throw (bypassing the friendly error path) if
@@ -107,6 +125,7 @@ export function registerEvidenceExport(
           : 0,
         summary,
         bundle,
+        bundleAltered: deep.changed,
       };
 
       const verdicts =
@@ -120,7 +139,10 @@ export function registerEvidenceExport(
           : ", unsigned"
       }.`;
 
-      return ok(`${text} ${UNTRUSTED_NOTE}`, structured);
+      const altered = deep.changed
+        ? " Hidden or control characters were removed from the bundle (or text cut), so its signature will not verify; treat it as suspect."
+        : "";
+      return ok(`${text}${altered} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

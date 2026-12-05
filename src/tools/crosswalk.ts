@@ -10,7 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
+import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok } from "./shared.js";
 
 const outputShape = {
@@ -19,7 +19,7 @@ const outputShape = {
   pack: z
     .unknown()
     .describe(
-      "The manifest or the requested framework's control mapping. Untrusted data from the Cloud, passed through whole.",
+      "The manifest or the requested framework's control mapping. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
     ),
 } as const;
 
@@ -59,7 +59,8 @@ export function registerCrosswalk(
       const structured = {
         mode: framework ? ("framework" as const) : ("manifest" as const),
         framework: framework ?? null,
-        pack,
+        // Every string and key cleaned and the whole bounded, like all other Cloud text.
+        pack: cleanDeep(pack, CLOUD_OBJECT_LIMITS).value,
       };
       const summary = framework
         ? `Crosswalk mapping for ${cleanText(framework, MAX_IDENTIFIER_CHARS)}.`

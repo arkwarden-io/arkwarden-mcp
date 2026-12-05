@@ -92,3 +92,24 @@ test("arkwarden_run_context fails a payload with no oss flag instead of calling 
   const result = await handlers.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
   assert.equal(result.isError, true);
 });
+
+test("arkwarden_run_context cleans every string and key in settings, and bounds them", async () => {
+  const tag = String.fromCodePoint(0xe0041);
+  const handlers = setup({
+    getJson: async () => ({
+      settings: { profile: `str${tag}ict`, nested: { [`a${tag}`]: ["x\u202ey", "z".repeat(50_000)] } },
+      oss: false,
+      plan: "team",
+      requiredControls: [],
+    }),
+  });
+  const result = await handlers.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
+  assert.doesNotMatch(JSON.stringify(result.structuredContent), /\u{e0041}|\u202e/u);
+  const settings = result.structuredContent?.settings as {
+    profile: string;
+    nested: { a: string[] };
+  };
+  assert.equal(settings.profile, "strict");
+  assert.equal(settings.nested.a[0], "xy");
+  assert.ok((settings.nested.a[1]?.length ?? 0) <= 4_000);
+});
