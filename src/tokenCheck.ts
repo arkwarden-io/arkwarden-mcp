@@ -95,7 +95,8 @@ export function tokenKey(token: string): string {
  */
 export function addressKey(address: string | undefined): string {
   if (!address) return "unknown";
-  const bare = address.replace(/%.*$/, "").toLowerCase();
+  const zone = address.indexOf("%");
+  const bare = (zone === -1 ? address : address.slice(0, zone)).toLowerCase();
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(bare);
   if (mapped?.[1]) return mapped[1];
   if (!bare.includes(":")) return bare;

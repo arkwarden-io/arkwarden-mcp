@@ -1262,3 +1262,88 @@ describe("one address holds only its share of the in-flight slots", () => {
     assert.match(third.text, /address/);
   });
 });
+
+describe("a slot is never held by a caller that is gone", () => {
+  /** A Cloud whose whoami answer takes `delayMs`, so a caller can hang up during the check. */
+  async function startSlowCloud(delayMs: number): Promise<{ url: string }> {
+    const server = createHttpServer((_req, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ org_id: "org-1", scopes: ["read"], kind: "org_token" }));
+      }, delayMs);
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
+    });
+    running.push({
+      url: `http://127.0.0.1:${port}`,
+      port,
+      close: () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections();
+          server.close(() => resolve());
+        }),
+    });
+    return { url: `http://127.0.0.1:${port}` };
+  }
+
+  it("frees the slot of a request aborted while its token is being checked", async () => {
+    const cloud = await startSlowCloud(300);
+    const { port } = await start({ maxInflight: 1, config: { ...config, apiUrl: cloud.url, timeoutMs: 2000 } });
+    const aborted = httpRequest({
+      host: "127.0.0.1",
+      port,
+      path: "/mcp",
+      method: "POST",
+      headers: { "content-type": "application/json", ...bearer(TOKEN_A) },
+    });
+    aborted.on("error", () => {});
+    aborted.end("{}");
+    await new Promise((r) => setTimeout(r, 100));
+    aborted.destroy();
+    await new Promise((r) => setTimeout(r, 500));
+    const later = await rawPost(port, { host: `127.0.0.1:${port}`, ...bearer(TOKEN_B) });
+    assert.notEqual(later.status, 503, "the aborted request's slot was given back");
+    assert.notEqual(later.status, 429);
+    assert.ok(later.status < 500 && later.status !== 401, `passed the gate, got ${later.status}`);
+  });
+
+  it("counts an address as the token check does: its /64, and an IPv4-mapped one as IPv4", async () => {
+    const { port } = await start({
+      maxInflight: 8,
+      maxInflightPerClient: 8,
+      maxInflightPerAddress: 1,
+      trustedProxyHops: 1,
+    });
+    const hold = (token: string, forwardedFor: string) =>
+      new Promise<void>((resolve) => {
+        const req = httpRequest(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "content-length": "1000000",
+              "x-forwarded-for": forwardedFor,
+              ...bearer(token),
+            },
+          },
+          (res) => res.resume(),
+        );
+        req.on("error", () => {});
+        req.write(" ", () => resolve());
+        after(() => void req.destroy());
+      });
+    await hold(TOKEN_A, "2001:db8:1:2::1");
+    await hold(TOKEN_B, "198.51.100.9");
+    await new Promise((r) => setTimeout(r, 50));
+    const sameSlash64 = await rawPost(port, { "x-forwarded-for": "2001:db8:1:2:ffff::7", ...bearer(TOKEN_NO_READ) });
+    assert.equal(sameSlash64.status, 429, "another address in the same /64 shares the address's budget");
+    const mapped = await rawPost(port, { "x-forwarded-for": "::ffff:198.51.100.9", ...bearer(TOKEN_NO_READ) });
+    assert.equal(mapped.status, 429, "an IPv4-mapped address is the IPv4 one");
+    const other = await rawPost(port, { "x-forwarded-for": "2001:db8:1:3::1", ...bearer(TOKEN_NO_READ) });
+    assert.ok(other.status !== 429 && other.status !== 503, "a different /64 has its own budget");
+  });
+});

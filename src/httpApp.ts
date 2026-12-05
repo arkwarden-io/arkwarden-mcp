@@ -50,7 +50,7 @@ import type { Config } from "./config.js";
 import { allowedHostname, bearerToken, clientAddress, isLoopbackBind } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { createServer } from "./server.js";
-import { createTokenVerifier, type TokenVerifierOptions, tokenKey } from "./tokenCheck.js";
+import { addressKey, createTokenVerifier, type TokenVerifierOptions, tokenKey } from "./tokenCheck.js";
 
 /** What a request body may be. Tool calls are small; the largest input is an
  *  evidence bundle handed to `arkwarden_verify_evidence`. */
@@ -276,7 +276,14 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   app.use("/mcp", (req, res, next) => {
     const client = tokenKey((req as AuthedRequest).auth?.token ?? "");
     const mine = inflightByClient.get(client) ?? 0;
-    const address = clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustedProxyHops);
+    // A caller that hung up while its token was being checked has already had its
+    // 'close' event, which would never fire again: counting it would hold a slot for
+    // good. It is dropped here, with nothing counted. This runs synchronously after the
+    // check, so no 'close' can slip in between this test and the listener below.
+    if (res.closed || res.destroyed || req.socket.destroyed) return;
+    // Counted as the token check counts it: an IPv4-mapped address is the IPv4 one, and
+    // an IPv6 one is its /64, so one host cannot take a fresh share per source address.
+    const address = addressKey(clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], trustedProxyHops));
     const fromAddress = inflightByAddress.get(address) ?? 0;
     if (inflight >= maxInflight) {
       refuse(res, 503, -32000, "Server at capacity; try again later.");
