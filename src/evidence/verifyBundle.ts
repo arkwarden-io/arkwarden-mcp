@@ -94,6 +94,8 @@ export interface BundleVerification {
 export interface BundleDeps {
   /** Sigstore's own verifier by default; injectable so the rest runs in tests without a trust root. */
   verifySignature?: SumsSignatureVerifier;
+  /** The folder the directory must be inside. Unset: no confinement (the tool always sets one). */
+  root?: string;
 }
 
 /** Bounded, cleaned text: every name and claim here came from a directory or a certificate. */
@@ -108,7 +110,7 @@ export async function verifyEvidenceBundle(
 ): Promise<BundleVerification> {
   const verifySignature = deps.verifySignature ?? ((bundle, sums) => verifySumsWithSigstore(bundle, sums));
   const issues: string[] = [];
-  const listing = await listBundleDirectory(directory);
+  const listing = await listBundleDirectory(directory, deps.root);
 
   const unsafe = new Set<string>();
   for (const [name, kind] of listing.entries) if (kind !== "file") unsafe.add(name);
@@ -234,8 +236,9 @@ export async function verifyEvidenceBundle(
     if (entry.name !== MANIFEST_FILE && manifest && declared !== read.bytes) wrongSize.push(entry.name);
   }
   const listed = new Set(sums.map((entry) => entry.name));
+  // Without a signed list there is nothing to compare the names with, so none is reported.
   const extra = [...listing.entries.keys()].filter(
-    (name) => !listed.has(name) && name !== SUMS_FILE && name !== BUNDLE_FILE && !unsafe.has(name),
+    (name) => sums.length > 0 && !listed.has(name) && name !== SUMS_FILE && name !== BUNDLE_FILE && !unsafe.has(name),
   );
   if (sums.length > 0) {
     if (missing.length > 0) issues.push(`${missing.length} file(s) SHA256SUMS lists are missing.`);
