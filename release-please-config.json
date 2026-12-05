@@ -9,7 +9,11 @@
       "include-component-in-tag": false,
       "draft": false,
       "prerelease": false,
-      "extra-files": [{ "type": "generic", "path": "src/version.ts" }]
+      "extra-files": [
+        { "type": "generic", "path": "src/version.ts" },
+        { "type": "json", "path": "server.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "server.json", "jsonpath": "$.packages[0].version" }
+      ]
     }
   },
   "pull-request-title-pattern": "chore: release ${version}",

@@ -192,6 +192,8 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
   `dist/`, then **publish** (the only job with `id-token: write`, and it installs nothing)
   downloads it and runs `npm publish --access public`.
 
+After **publish**, a **publish-registry** job lists the new version in the official [MCP registry](https://registry.modelcontextprotocol.io) as `io.github.arkwarden-io/arkwarden-mcp` (GitHub OIDC, a pinned and cosign-verified `mcp-publisher`). `server.json` is bumped by release-please with the package version, and the registry accepts a version only if its npm package carries the matching `mcpName`.
+
 Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and no
 `NODE_AUTH_TOKEN`. Only the publish job holds `id-token: write`, and npm exchanges the
 GitHub OIDC id-token for a short-lived registry credential via the trusted
