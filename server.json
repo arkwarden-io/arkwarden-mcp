@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/arkwarden-io/arkwarden-mcp#readme",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@arkwarden/mcp",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
