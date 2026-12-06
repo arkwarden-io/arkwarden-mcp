@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.1](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.0...v0.1.1) (2026-12-05)
+
+
+### Features
+
+* add server.json and mcpName for listing in the official MCP registry ([#8](https://github.com/arkwarden-io/arkwarden-mcp/issues/8)) ([b87f0e5](https://github.com/arkwarden-io/arkwarden-mcp/commit/b87f0e57deb5028b2067fba249ba59d90fac2fae26f6d06bd1d869e398784269))
+* **brand:** write the product name as ArkWarden in all text ([#13](https://github.com/arkwarden-io/arkwarden-mcp/issues/13)) ([05dec2c](https://github.com/arkwarden-io/arkwarden-mcp/commit/05dec2cca35fd6f0a98ea7d217308640959181a11ac799db075a60c62c9132fe))
+
+
+### Bug Fixes
+
+* **http:** free the in-flight slot of a caller that hangs up during the token check, and count addresses by /64 ([#12](https://github.com/arkwarden-io/arkwarden-mcp/issues/12)) ([13b8f07](https://github.com/arkwarden-io/arkwarden-mcp/commit/13b8f07889cd92850f86f3d481cbea51840903be542532b2831206d11a055004))
+* **http:** validate Host and Origin, cap in-flight requests and strip hidden text from tool output ([#11](https://github.com/arkwarden-io/arkwarden-mcp/issues/11)) ([16cafc9](https://github.com/arkwarden-io/arkwarden-mcp/commit/16cafc9ed0dbf16770f2d6f3afcb39e72d56e0b0cb0e5c3da734c768cbae305a))
+
+
+### Documentation
+
+* add the contributing guide, code of conduct and PR template ([#7](https://github.com/arkwarden-io/arkwarden-mcp/issues/7)) ([a3b271d](https://github.com/arkwarden-io/arkwarden-mcp/commit/a3b271d90c2058e1e3232d0eeefdaf313ff025db2afd562f4d28199c312b29cf))
+
 ## [0.1.0](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.0...v0.1.0) (2026-12-04)
 
 
