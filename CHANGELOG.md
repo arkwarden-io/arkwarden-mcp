@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.2...v0.1.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* confine bundle verification to a real root, keep legitimate emoji and RTL text, flag cut results ([#19](https://github.com/arkwarden-io/arkwarden-mcp/issues/19)) ([455f0f8](https://github.com/arkwarden-io/arkwarden-mcp/commit/455f0f84d68396b8cea490f3ed3b708e8a213913976f055451ccfeca32f10d9b))
+
 ## [0.1.2](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.1...v0.1.2) (2026-12-06)
 
 
