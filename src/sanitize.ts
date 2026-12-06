@@ -37,17 +37,69 @@ const INVISIBLE =
   /[\p{Cf}\u{E0000}-\u{E007F}\u115F\u1160\u3164\uFFA0]|[\u{FE00}-\u{FE0F}]|[\u{E0100}-\u{E01EF}]|[\u180B-\u180D]|\u180F|\u034F/gu;
 
 /**
+ * The few invisible characters ordinary text needs, kept only where they do their job (see
+ * `keepsBenign`): the zero-width joiner and non-joiner, the left-to-right and right-to-left marks,
+ * the Arabic letter mark and the emoji presentation selector. Never the overrides, embeddings and
+ * isolates, never the tag block, and never a run of them: those are how text is hidden or reordered.
+ */
+const BENIGN = new Set([0x200c, 0x200d, 0x200e, 0x200f, 0x061c, 0xfe0f]);
+
+const PICTOGRAPHIC = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
+const ARABIC_LETTER = /^\p{Script=Arabic}$/u;
+
+/** The code point that ends at `end` (exclusive) in `text`, or "" at the start. */
+function before(text: string, end: number): string {
+  const last = text.charCodeAt(end - 1);
+  if (end >= 2 && last >= 0xdc00 && last <= 0xdfff) {
+    const first = text.charCodeAt(end - 2);
+    if (first >= 0xd800 && first <= 0xdbff) return text.slice(end - 2, end);
+  }
+  return end > 0 ? text.slice(end - 1, end) : "";
+}
+
+/** The code point that starts at `start` in `text`, or "" at the end. */
+function after(text: string, start: number): string {
+  const code = text.codePointAt(start);
+  return code === undefined ? "" : String.fromCodePoint(code);
+}
+
+/**
+ * Is the invisible character at `offset` one real text uses? A joiner sits between two pictographs
+ * (a family or profession emoji) and a non-joiner between two Arabic-script letters (Persian);
+ * the emoji selector follows a pictograph; a directional mark follows a visible character and is
+ * not followed by another invisible one, so it cannot be used to spell out a hidden message.
+ */
+function keepsBenign(code: number, text: string, offset: number): boolean {
+  const prev = before(text, offset);
+  const next = after(text, offset + 1);
+  if (code === 0x200d) return (PICTOGRAPHIC.test(prev) || prev === "\uFE0F") && PICTOGRAPHIC.test(next);
+  if (code === 0x200c) return ARABIC_LETTER.test(prev) && ARABIC_LETTER.test(next);
+  if (code === 0xfe0f) return PICTOGRAPHIC.test(prev);
+  // LRM, RLM, ALM
+  return prev !== "" && !/^[\s\p{Cf}]$/u.test(prev) && !(next !== "" && /^[\p{Cf}\p{Cc}]$/u.test(next));
+}
+
+/** `text` with the invisible characters removed, except the benign ones in place when `keepBenign`. */
+function stripInvisible(text: string, keepBenign: boolean): string {
+  if (!keepBenign) return text.replace(INVISIBLE, "");
+  return text.replace(INVISIBLE, (match, offset: number) => {
+    const code = match.codePointAt(0) ?? 0;
+    return BENIGN.has(code) && keepsBenign(code, text, offset) ? match : "";
+  });
+}
+
+/**
  * `text` with invisible characters removed and control characters replaced by a
  * space, cut at `max` characters.
  */
 export function cleanText(text: string, max: number): string {
-  return cleanString(text, max, false);
+  return cleanString(text, max, false, false);
 }
 
 /** `cleanText`, optionally leaving line breaks (CR, LF) in place. */
-function cleanString(text: string, max: number, keepLineBreaks: boolean): string {
+function cleanString(text: string, max: number, keepLineBreaks: boolean, keepBenign: boolean): string {
   let flat = "";
-  for (const char of text.replace(INVISIBLE, "")) {
+  for (const char of stripInvisible(text, keepBenign)) {
     const code = char.codePointAt(0) ?? 0;
     flat += isControl(code) && !(keepLineBreaks && (code === 0x0a || code === 0x0d)) ? " " : char;
   }
@@ -66,6 +118,9 @@ export interface DeepLimits {
   maxChars: number;
   /** Leave CR and LF in strings (text a signature may cover). */
   keepLineBreaks?: boolean;
+  /** Leave ZWJ in emoji, ZWNJ in Arabic-script words and LRM, RLM and ALM after a visible
+   *  character (text a signature may cover); overrides, isolates and tag characters still go. */
+  keepBenignFormat?: boolean;
 }
 
 /** What a settings or pack object from the Cloud may weigh on its way to an agent. */
@@ -97,7 +152,7 @@ export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown;
     if (nodes > limits.maxNodes || depth > limits.maxDepth) return cut();
     if (typeof node === "string") {
       const left = Math.max(0, Math.min(limits.maxString, limits.maxChars - chars));
-      const cleaned = left > 0 ? cleanString(node, left, limits.keepLineBreaks === true) : CUT;
+      const cleaned = left > 0 ? cleanString(node, left, limits.keepLineBreaks === true, limits.keepBenignFormat === true) : CUT;
       chars += cleaned.length;
       if (cleaned !== node) changed = true;
       return cleaned;
@@ -115,7 +170,7 @@ export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown;
       // Built from entries, never by assignment: a key named __proto__ stays an ordinary key.
       const entries: Array<[string, unknown]> = [];
       for (const [key, item] of Object.entries(node)) {
-        const cleanKey = cleanString(key, MAX_IDENTIFIER_CHARS, false);
+        const cleanKey = cleanString(key, MAX_IDENTIFIER_CHARS, false, limits.keepBenignFormat === true);
         if (cleanKey !== key) changed = true;
         entries.push([cleanKey, walk(item, depth + 1)]);
         if (nodes > limits.maxNodes) break;

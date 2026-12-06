@@ -38,6 +38,8 @@ const BUNDLE_LIMITS = {
   maxDepth: 64,
   maxChars: 20_000_000,
   keepLineBreaks: true,
+  // Emoji (ZWJ) and Arabic or Persian text (ZWNJ, LRM, RLM) in a genuinely signed bundle are not tampering.
+  keepBenignFormat: true,
 };
 
 const outputShape = {

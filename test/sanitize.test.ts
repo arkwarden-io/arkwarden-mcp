@@ -90,4 +90,41 @@ describe("cleanDeep", () => {
     assert.equal(keep.changed, true);
     assert.equal(cleanDeep("a\nb", { ...CLOUD_OBJECT_LIMITS, keepLineBreaks: true }).changed, false);
   });
+
+  describe("with keepBenignFormat", () => {
+    const limits = { ...CLOUD_OBJECT_LIMITS, keepLineBreaks: true, keepBenignFormat: true };
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const flame = "\u2764\uFE0F\u200D\u{1F525}";
+    const persian = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645";
+    const arabicMarked = "\u0645\u0631\u062D\u0628\u0627\u200F (v1)\u200E";
+
+    it("leaves ZWJ emoji, ZWNJ Persian and RLM/LRM text exactly as received", () => {
+      for (const text of [family, flame, persian, arabicMarked]) {
+        const out = cleanDeep({ [text]: text }, limits);
+        assert.equal(out.changed, false, JSON.stringify(text));
+        assert.deepEqual(out.value, { [text]: text });
+      }
+    });
+
+    it("is off by default: the same text is cleaned and reported changed", () => {
+      const out = cleanDeep(family, CLOUD_OBJECT_LIMITS);
+      assert.equal(out.changed, true);
+      assert.equal(out.value, "\u{1F468}\u{1F469}\u{1F467}");
+    });
+
+    it("still removes bidirectional overrides, isolates and tag characters", () => {
+      const tag = String.fromCodePoint(0xe0041);
+      const dirty = `${family} a\u202Eb\u2066c\u2069 d${tag}e`;
+      const out = cleanDeep(dirty, limits);
+      assert.equal(out.changed, true);
+      assert.equal(out.value, `${family} abc de`);
+    });
+
+    it("removes a joiner or mark that is not doing a joiner's or mark's job", () => {
+      // between ASCII letters, in a run, at the start of a string, and next to another invisible one
+      const out = cleanDeep(["a\u200Db", "a\u200E\u200F\u200E\u200Fb", "\u200Fx", "x\u200E\u202Ey", "a\u200Cb"], limits);
+      assert.deepEqual(out.value, ["ab", "ab", "x", "xy", "ab"]);
+      assert.equal(out.changed, true);
+    });
+  });
 });

@@ -394,6 +394,34 @@ describe("Cloud strings in structured results are cleaned", () => {
     assert.equal(result.structuredContent?.bundle, bundle);
   });
 
+  it("arkwarden_evidence_export passes a signed bundle with ZWJ emoji and RLM or ZWNJ text on as received", async () => {
+    const bundle = {
+      schema: "arkwarden.evidence/v1",
+      signature: { alg: "ed25519", value: "c2ln" },
+      controls: [
+        { id: "A.1", note: "owner \u{1F468}\u200D\u{1F469}\u200D\u{1F467} on call \u2764\uFE0F\u200D\u{1F525}" },
+        { id: "A.2", note: "\u0645\u0631\u062D\u0628\u0627\u200F (v1)\u200E \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645" },
+      ],
+    };
+    const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
+    const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
+    assert.equal(result.structuredContent?.bundleAltered, false);
+    assert.equal(result.structuredContent?.bundle, bundle);
+    assert.doesNotMatch(result.content[0]!.text, /will not verify/);
+  });
+
+  it("arkwarden_evidence_export still strips a bidi override hidden beside legitimate emoji", async () => {
+    const bundle = {
+      schema: "arkwarden.evidence/v1",
+      controls: [{ note: "\u{1F468}\u200D\u{1F469} ok\u202E" }],
+    };
+    const { handlers } = setup(registerEvidenceExport, { getJson: async () => bundle });
+    const result = await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" });
+    assert.equal(result.structuredContent?.bundleAltered, true);
+    const bundleOut = result.structuredContent?.bundle as { controls: Array<{ note: string }> };
+    assert.equal(bundleOut.controls[0]?.note, "\u{1F468}\u200D\u{1F469} ok");
+  });
+
   it("arkwarden_crosswalk cleans every string and key in the pack, at any depth", async () => {
     const tag = String.fromCodePoint(0xe0041);
     const { handlers } = setup(registerCrosswalk, {
