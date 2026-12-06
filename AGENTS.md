@@ -3,7 +3,7 @@
 TypeScript ESM MCP server (SDK v2: `@modelcontextprotocol/server` + `/express` + `/node`,
 express, zod 4, @sigstore verify) that gives an agent **read-only** access to a repo's ArkWarden
 Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and streamable HTTP
-(`src/http.ts`). AGPL-3.0-or-later. Published to npm as `@arkwarden/mcp` (the old `infraweaver-mcp` package is deprecated). Tool surface and
+(`src/http.ts`). AGPL-3.0-or-later. Published to npm as `@arkwarden/mcp` (the old `infraweaver-mcp` package is to be deprecated in favour of it). Tool surface and
 env vars: [README.md](README.md).
 
 **Protocol `2026-07-28` only, `legacy: "reject"` on both transports** — a decision, recorded in

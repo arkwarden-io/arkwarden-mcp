@@ -1,6 +1,6 @@
 # @arkwarden/mcp
 
-> **The old `infraweaver-mcp` npm package is deprecated in favour of `@arkwarden/mcp`.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
+> **The old `infraweaver-mcp` npm package is being deprecated in favour of `@arkwarden/mcp`.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [ArkWarden Cloud](https://arkwarden.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
@@ -200,10 +200,9 @@ Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and 
 `NODE_AUTH_TOKEN`. Only the publish job holds `id-token: write`, and npm exchanges the
 GitHub OIDC id-token for a short-lived registry credential via the trusted
 publisher configured on npmjs.com, which must name this repository's
-`release-please.yml` workflow. There is deliberately **no `--provenance`** flag:
-npm cannot generate provenance from a private repository, and asking for it fails
-the publish. Once the repository is public, trusted publishing attaches
-provenance on its own, with no flag needed.
+`release-please.yml` workflow. Every published version carries SLSA build
+provenance: trusted publishing from a public repository attaches it automatically, so
+the publish command needs no `--provenance` flag. Check it with `npm audit signatures`.
 
 Two trusted-publishing facts that outlive any single release:
 
