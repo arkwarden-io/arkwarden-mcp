@@ -12,7 +12,14 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
+import {
+  CLOUD_OBJECT_LIMITS,
+  cleanDeep,
+  cleanText,
+  MAX_IDENTIFIER_CHARS,
+  TRUNCATED_NOTE,
+  UNTRUSTED_NOTE,
+} from "../sanitize.js";
 import { fail, guard, ok, repoInputShape } from "./shared.js";
 
 interface RunContextResponse {
@@ -42,6 +49,9 @@ const outputShape = {
     .describe(
       "The repo's stored ArkWarden settings, or null. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
     ),
+  truncated: z
+    .boolean()
+    .describe("true when strings or branches of settings were cut for size, so it is incomplete."),
 } as const;
 
 export function registerRunContext(
@@ -77,6 +87,7 @@ export function registerRunContext(
         );
       }
 
+      const settings = cleanDeep(data.settings ?? null, CLOUD_OBJECT_LIMITS);
       const structured = {
         owner,
         repo,
@@ -87,7 +98,8 @@ export function registerRunContext(
           ? data.requiredControls.slice(0, 200).map((c) => cleanText(String(c), MAX_IDENTIFIER_CHARS))
           : [],
         // Every string and key cleaned and the whole bounded, like all other Cloud text.
-        settings: cleanDeep(data.settings ?? null, CLOUD_OBJECT_LIMITS).value,
+        settings: settings.value,
+        truncated: settings.truncated,
       };
 
       const summary = [
@@ -98,7 +110,7 @@ export function registerRunContext(
           : "no org-required controls",
       ].join(" · ");
 
-      return ok(`${summary}. ${UNTRUSTED_NOTE}`, structured);
+      return ok(`${summary}.${settings.truncated ? ` ${TRUNCATED_NOTE}` : ""} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

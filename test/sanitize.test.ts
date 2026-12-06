@@ -84,6 +84,16 @@ describe("cleanDeep", () => {
     assert.ok(spent.join("").length <= 12);
   });
 
+  it("reports truncated only when something was cut for size, not when characters were merely removed", () => {
+    const limits = { ...CLOUD_OBJECT_LIMITS, maxString: 4, maxNodes: 4, maxDepth: 2 };
+    assert.equal(cleanDeep("ab\u200Bc", limits).truncated, false);
+    assert.equal(cleanDeep("ab\u200Bc", limits).changed, true);
+    assert.equal(cleanDeep("abcdefgh", limits).truncated, true);
+    assert.equal(cleanDeep({ a: { b: { c: 1 } } }, limits).truncated, true);
+    assert.equal(cleanDeep([1, 2, 3, 4, 5, 6, 7, 8], limits).truncated, true);
+    assert.equal(cleanDeep({ a: 1 }, limits).truncated, false);
+  });
+
   it("can leave line breaks in place for text a signature covers", () => {
     const keep = cleanDeep("a\nb\u200b", { ...CLOUD_OBJECT_LIMITS, keepLineBreaks: true });
     assert.equal(keep.value, "a\nb");

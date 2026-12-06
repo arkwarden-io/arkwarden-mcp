@@ -98,13 +98,25 @@ export function cleanText(text: string, max: number): string {
 
 /** `cleanText`, optionally leaving line breaks (CR, LF) in place. */
 function cleanString(text: string, max: number, keepLineBreaks: boolean, keepBenign: boolean): string {
+  return cleanParts(text, max, keepLineBreaks, keepBenign).text;
+}
+
+/** `cleanString`, also saying whether the text was cut at `max` (not merely cleaned). */
+function cleanParts(
+  text: string,
+  max: number,
+  keepLineBreaks: boolean,
+  keepBenign: boolean,
+): { text: string; truncated: boolean } {
   let flat = "";
   for (const char of stripInvisible(text, keepBenign)) {
     const code = char.codePointAt(0) ?? 0;
     flat += isControl(code) && !(keepLineBreaks && (code === 0x0a || code === 0x0d)) ? " " : char;
   }
   const chars = [...flat];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : flat;
+  return chars.length > max
+    ? { text: `${chars.slice(0, max - 1).join("")}…`, truncated: true }
+    : { text: flat, truncated: false };
 }
 
 export interface DeepLimits {
@@ -136,15 +148,21 @@ const CUT = "[cut]";
 /**
  * A copy of the JSON `value` with every string and every object key cleaned like `cleanText`
  * and the whole bounded by `limits`. `changed` says whether the copy differs from `value` (a
- * character removed, a string, key or branch cut), so a caller that must pass the original on
+ * character removed, a string, key or branch cut), and `truncated` whether anything was cut for size
+ * (a string, key or branch), so a result can say it is incomplete; a caller that must pass the original on
  * untouched (a signed bundle) can do that when nothing was hidden in it, and say so when it was.
  */
-export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown; changed: boolean } {
+export function cleanDeep(
+  value: unknown,
+  limits: DeepLimits,
+): { value: unknown; changed: boolean; truncated: boolean } {
   let changed = false;
+  let truncated = false;
   let nodes = 0;
   let chars = 0;
   const cut = (): string => {
     changed = true;
+    truncated = true;
     return CUT;
   };
   const walk = (node: unknown, depth: number): unknown => {
@@ -152,7 +170,12 @@ export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown;
     if (nodes > limits.maxNodes || depth > limits.maxDepth) return cut();
     if (typeof node === "string") {
       const left = Math.max(0, Math.min(limits.maxString, limits.maxChars - chars));
-      const cleaned = left > 0 ? cleanString(node, left, limits.keepLineBreaks === true, limits.keepBenignFormat === true) : CUT;
+      const parts =
+        left > 0
+          ? cleanParts(node, left, limits.keepLineBreaks === true, limits.keepBenignFormat === true)
+          : { text: cut(), truncated: false };
+      const cleaned = parts.text;
+      if (parts.truncated) truncated = true;
       chars += cleaned.length;
       if (cleaned !== node) changed = true;
       return cleaned;
@@ -170,8 +193,10 @@ export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown;
       // Built from entries, never by assignment: a key named __proto__ stays an ordinary key.
       const entries: Array<[string, unknown]> = [];
       for (const [key, item] of Object.entries(node)) {
-        const cleanKey = cleanString(key, MAX_IDENTIFIER_CHARS, false, limits.keepBenignFormat === true);
+        const keyParts = cleanParts(key, MAX_IDENTIFIER_CHARS, false, limits.keepBenignFormat === true);
+        const cleanKey = keyParts.text;
         if (cleanKey !== key) changed = true;
+        if (keyParts.truncated) truncated = true;
         entries.push([cleanKey, walk(item, depth + 1)]);
         if (nodes > limits.maxNodes) break;
       }
@@ -181,8 +206,11 @@ export function cleanDeep(value: unknown, limits: DeepLimits): { value: unknown;
     return null;
   };
   const result = walk(value, 0);
-  return { value: result, changed };
+  return { value: result, changed, truncated };
 }
+
+/** Added to the summary of a result whose Cloud object was cut for size (`truncated: true`). */
+export const TRUNCATED_NOTE = "Some of it was cut for size (truncated: true); it is incomplete.";
 
 /** Appended to the summary of a tool whose result carries a Cloud object passed
  *  through whole (a pack, settings, a bundle): its strings are not cleaned one by

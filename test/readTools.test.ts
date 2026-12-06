@@ -422,6 +422,18 @@ describe("Cloud strings in structured results are cleaned", () => {
     assert.equal(bundleOut.controls[0]?.note, "\u{1F468}\u200D\u{1F469} ok");
   });
 
+  it("arkwarden_crosswalk says when the pack was cut for size, and not when it was not", async () => {
+    const big = setup(registerCrosswalk, { getJson: async () => ({ controls: [{ title: "x".repeat(10_000) }] }) });
+    const cut = await big.handlers.get("arkwarden_crosswalk")!({ framework: "iso27001" });
+    assert.equal(cut.structuredContent?.truncated, true);
+    assert.match(cut.content[0]!.text, /truncated: true/);
+
+    const small = setup(registerCrosswalk, { getJson: async () => ({ controls: [{ title: "ok" }] }) });
+    const whole = await small.handlers.get("arkwarden_crosswalk")!({ framework: "iso27001" });
+    assert.equal(whole.structuredContent?.truncated, false);
+    assert.doesNotMatch(whole.content[0]!.text, /truncated/);
+  });
+
   it("arkwarden_crosswalk cleans every string and key in the pack, at any depth", async () => {
     const tag = String.fromCodePoint(0xe0041);
     const { handlers } = setup(registerCrosswalk, {

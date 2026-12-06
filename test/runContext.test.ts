@@ -113,3 +113,19 @@ test("arkwarden_run_context cleans every string and key in settings, and bounds 
   assert.equal(settings.nested.a[0], "xy");
   assert.ok((settings.nested.a[1]?.length ?? 0) <= 4_000);
 });
+
+test("arkwarden_run_context says when settings were cut for size, and not when they were not", async () => {
+  const cut = setup({
+    getJson: async () => ({ settings: { note: "z".repeat(50_000) }, oss: false, plan: "team", requiredControls: [] }),
+  });
+  const cutResult = await cut.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
+  assert.equal(cutResult.structuredContent?.truncated, true);
+  assert.match(cutResult.content[0]!.text, /truncated: true/);
+
+  const whole = setup({
+    getJson: async () => ({ settings: { note: "fine" }, oss: false, plan: "team", requiredControls: [] }),
+  });
+  const wholeResult = await whole.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
+  assert.equal(wholeResult.structuredContent?.truncated, false);
+  assert.doesNotMatch(wholeResult.content[0]!.text, /truncated/);
+});
