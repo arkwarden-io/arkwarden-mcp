@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.1...v0.1.2) (2026-12-06)
+
+
+### Documentation
+
+* say that releases carry build provenance and that infraweaver-mcp is about to be deprecated ([#17](https://github.com/arkwarden-io/arkwarden-mcp/issues/17)) ([ad49fb6](https://github.com/arkwarden-io/arkwarden-mcp/commit/ad49fb60c8b37f40eb775491d7cd7f2b6accd9cd730a44a55cbfa38b38b9cfc5))
+
 ## [0.1.1](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.0...v0.1.1) (2026-12-05)
 
 
