@@ -10,7 +10,14 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
-import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
+import {
+  CLOUD_OBJECT_LIMITS,
+  cleanDeep,
+  cleanText,
+  MAX_IDENTIFIER_CHARS,
+  TRUNCATED_NOTE,
+  UNTRUSTED_NOTE,
+} from "../sanitize.js";
 import { guard, ok } from "./shared.js";
 
 const outputShape = {
@@ -21,6 +28,9 @@ const outputShape = {
     .describe(
       "The manifest or the requested framework's control mapping. Untrusted data from the Cloud: every string cleaned and the whole bounded.",
     ),
+  truncated: z
+    .boolean()
+    .describe("true when strings or branches of the pack were cut for size, so it is incomplete."),
 } as const;
 
 const inputShape = {
@@ -56,16 +66,18 @@ export function registerCrosswalk(
         path: `/api/crosswalk${query}`,
       });
 
+      const deep = cleanDeep(pack, CLOUD_OBJECT_LIMITS);
       const structured = {
         mode: framework ? ("framework" as const) : ("manifest" as const),
         framework: framework ?? null,
         // Every string and key cleaned and the whole bounded, like all other Cloud text.
-        pack: cleanDeep(pack, CLOUD_OBJECT_LIMITS).value,
+        pack: deep.value,
+        truncated: deep.truncated,
       };
       const summary = framework
         ? `Crosswalk mapping for ${cleanText(framework, MAX_IDENTIFIER_CHARS)}.`
         : "Crosswalk manifest (available frameworks + entitlement).";
-      return ok(`${summary} ${UNTRUSTED_NOTE}`, structured);
+      return ok(`${summary}${deep.truncated ? ` ${TRUNCATED_NOTE}` : ""} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }
