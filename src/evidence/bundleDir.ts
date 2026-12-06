@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Raised for a directory that cannot be read as a bundle at all; the caller reports it as an error. */
 export class BundleDirectoryError extends Error {}
@@ -35,13 +35,22 @@ function isWithin(root: string, path: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/** Is `path` the top of a file system (`/`, `C:\`)? Resolved and absolute. */
+function isFilesystemRoot(path: string): boolean {
+  return dirname(path) === path;
+}
+
+const FILESYSTEM_ROOT =
+  "The filesystem root is not a usable bundle directory or bundle root. Set ARKWARDEN_MCP_BUNDLE_ROOT to the folder that holds the bundles.";
+
 const OUTSIDE_ROOT =
   "The directory is outside the folder this server may read bundles from. Set ARKWARDEN_MCP_BUNDLE_ROOT to the folder that holds them.";
 
 /**
  * Lists `directory`. Refuses a path that holds a NUL or a `..` segment, a network-share or device
  * path (`\\host\share`, `\\?\`, `\\.\`), one that does not exist or is not a directory, and one
- * that is itself a symbolic link. With a `root`, the directory must be that folder or inside it, both
+ * that is itself a symbolic link. The filesystem root is refused as the `root` (or as the directory when
+ * there is none), since it would allow every directory. With a `root`, the directory must be that folder or inside it, both
  * as written and once every link on the way is resolved; a path outside it is refused before the file
  * system is asked about it, so the answer says nothing about what is there.
  */
@@ -58,6 +67,8 @@ export async function listBundleDirectory(directory: string, root?: string): Pro
   }
   const path = resolve(directory);
   const rootPath = root === undefined ? undefined : resolve(root);
+  // A bundle root of `/` (a server started there) would allow every directory on the machine.
+  if (isFilesystemRoot(rootPath ?? path)) throw new BundleDirectoryError(FILESYSTEM_ROOT);
   if (rootPath !== undefined && !isWithin(rootPath, path)) throw new BundleDirectoryError(OUTSIDE_ROOT);
   let stat: Awaited<ReturnType<typeof lstat>>;
   try {
@@ -78,6 +89,7 @@ export async function listBundleDirectory(directory: string, root?: string): Pro
     } catch (error) {
       throw new BundleDirectoryError(`The directory could not be read: ${errorCode(error)}.`);
     }
+    if (isFilesystemRoot(realRoot)) throw new BundleDirectoryError(FILESYSTEM_ROOT);
     if (!isWithin(realRoot, realPath)) throw new BundleDirectoryError(OUTSIDE_ROOT);
   }
 

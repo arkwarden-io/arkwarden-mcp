@@ -83,6 +83,23 @@ describe("arkwarden_verify_keyless confines the directory to its root", () => {
     assert.equal(absent.isError, true);
   });
 
+  it("refuses the filesystem root as the bundle root, so a server started in / lists nothing", async () => {
+    const { run } = setup({ verifySignature: acceptingVerifier(), root: "/" });
+    for (const directory of ["/", "/etc", tmp.dir]) {
+      const result = await run({ directory, repository: REPOSITORY });
+      assert.equal(result.isError, true, directory);
+      assert.match(result.content[0]!.text, /filesystem root/, directory);
+    }
+  });
+
+  it("refuses a root that is a link to the filesystem root", async () => {
+    symlinkSync("/", join(tmp.dir, "slash"));
+    const { run } = setup({ verifySignature: acceptingVerifier(), root: join(tmp.dir, "slash") });
+    const result = await run({ directory: join(tmp.dir, "slash", "etc"), repository: REPOSITORY });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /filesystem root/);
+  });
+
   it("refuses a UNC or device path before touching the file system", async () => {
     const { run } = setup();
     for (const directory of ["\\\\attacker\\share\\bundle", "//attacker/share/bundle", "\\\\?\\C:\\bundle", "\\\\.\\pipe\\x"]) {
