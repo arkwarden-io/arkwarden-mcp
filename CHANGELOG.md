@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.3...v0.1.4) (2026-12-07)
+
+
+### Documentation
+
+* add a trade marks section to the README ([#21](https://github.com/arkwarden-io/arkwarden-mcp/issues/21)) ([4cce26b](https://github.com/arkwarden-io/arkwarden-mcp/commit/4cce26b747076923241af6f7fdedc8a4d4f1a2f4dda85143782ebb375562ed16))
+
 ## [0.1.3](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.2...v0.1.3) (2026-12-06)
 
 
