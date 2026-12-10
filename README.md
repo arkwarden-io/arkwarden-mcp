@@ -192,24 +192,25 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
   build or test leaves no release or tag behind.
 - Merging that PR cuts a GitHub release + git tag, which triggers two guarded jobs:
   **build** (`npm ci --ignore-scripts` and `npm run build`, with no OIDC token) uploads
-  `dist/`, then **publish** (the only job with `id-token: write`, and it installs nothing)
+  `dist/`, then **publish** (the job that publishes the package, and it installs nothing)
   downloads it and runs `npm publish --access public`.
 
 After **publish**, a **publish-registry** job lists the new version in the official [MCP registry](https://registry.modelcontextprotocol.io) as `io.github.arkwarden-io/arkwarden-mcp` (GitHub OIDC, a pinned and cosign-verified `mcp-publisher`). `server.json` is bumped by release-please with the package version, and the registry accepts a version only if its npm package carries the matching `mcpName`.
 
 Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and no
-`NODE_AUTH_TOKEN`. Only the publish job holds `id-token: write`, and npm exchanges the
-GitHub OIDC id-token for a short-lived registry credential via the trusted
-publisher configured on npmjs.com, which must name this repository's
-`release-please.yml` workflow. Every published version carries SLSA build
-provenance: trusted publishing from a public repository attaches it automatically, so
-the publish command needs no `--provenance` flag. Check it with `npm audit signatures`.
+`NODE_AUTH_TOKEN`, and the workflow has no step that would use one. Two jobs hold
+`id-token: write`: **publish**, where npm exchanges the GitHub OIDC id-token for a
+short-lived registry credential via the trusted publisher configured on npmjs.com (which
+must name this repository's `release-please.yml` workflow), and **publish-registry**, which
+uses it to log in to the MCP registry. Every published version carries SLSA build
+provenance: the publish command passes `--provenance` explicitly, and the repository is
+public. Check it with `npm audit signatures`.
 
 Two trusted-publishing facts that outlive any single release:
 
 - **The first publish of a new package name is manual.** A trusted publisher is
   configured on an existing package's settings page, so the name must exist
-  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden-io` scope on npm first.
+  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden` scope on npm first.
 - **The trusted-publisher config is per package name.** Renaming the package
   needs a fresh manual first publish and a new trusted-publisher config, and the
   old name cannot be taken back cleanly: `npm unpublish` is only allowed within
