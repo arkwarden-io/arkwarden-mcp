@@ -15,6 +15,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { arkwardenClient, MAX_RESPONSE_BYTES } from "../src/api/client.ts";
 import { arkwardenApiError } from "../src/api/errors.ts";
+import { withCallerSignal } from "../src/requestContext.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -104,6 +105,34 @@ describe("arkwardenClient — failure mapping", () => {
         return true;
       },
     );
+  });
+
+  it("stops the Cloud call when the MCP caller cancels, and says cancelled, not timed out", async () => {
+    let fetchSignal: AbortSignal | undefined;
+    stubFetch(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          fetchSignal = init.signal ?? undefined;
+          init.signal?.addEventListener("abort", () => {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        }),
+    );
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), 10);
+
+    await assert.rejects(
+      () => withCallerSignal(caller.signal, () => client({ timeoutMs: 5_000 }).getJson({ path: "/api/slow" })),
+      (err: unknown) => {
+        assert.ok(err instanceof arkwardenApiError);
+        assert.equal(err.status, 499);
+        assert.match(err.message, /cancelled/);
+        return true;
+      },
+    );
+    assert.equal(fetchSignal?.aborted, true, "the fetch itself was aborted, not left running");
   });
 
   it("maps an unreachable host to 502, naming the env var to check", async () => {

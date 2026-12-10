@@ -19,7 +19,13 @@ import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
 const config = bootOrExit("invalid configuration", () => loadConfig());
-const handle = serveStdio(() => createServer({ config }), { legacy: "reject" });
+// `onerror` is where the SDK reports every request it refuses (a 2025-era client's handshake,
+// a malformed envelope) and every write failure; without it stderr, which an IDE shows as the
+// server log, stays empty while a client is being turned away.
+const handle = serveStdio(() => createServer({ config }), {
+  legacy: "reject",
+  onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
+});
 
 // Debug, not info: the client already knows the server is up, so on stderr in
 // an IDE's server-log pane this is pure noise. What it actually answers — which

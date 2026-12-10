@@ -82,7 +82,7 @@ test("arkwarden_run_context still fails a payload with no plan field", async () 
   assert.equal(result.isError, true);
   const [message] = result.content;
   assert.ok(message);
-  assert.match(message.text, /unrecognized run-context payload/);
+  assert.match(message.text, /unrecognised run-context response/);
 });
 
 test("arkwarden_run_context fails a payload with no oss flag instead of calling the repo plain OSS", async () => {
@@ -128,4 +128,16 @@ test("arkwarden_run_context says when settings were cut for size, and not when t
   const wholeResult = await whole.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
   assert.equal(wholeResult.structuredContent?.truncated, false);
   assert.doesNotMatch(wholeResult.content[0]!.text, /truncated/);
+});
+
+test("arkwarden_run_context reports a null body as an unrecognised response, not a TypeError", async () => {
+  for (const body of [null, [], "text", 7]) {
+    const handlers = setup({ getJson: async () => body });
+    const result = await handlers.get("arkwarden_run_context")!({ owner: "acme", repo: "core" });
+    assert.equal(result.isError, true);
+    const text = result.content[0]?.text ?? "";
+    assert.match(text, /unrecognised run-context response/);
+    assert.match(text, /ARKWARDEN_API_URL/);
+    assert.doesNotMatch(text, /Cannot read properties/);
+  }
 });
