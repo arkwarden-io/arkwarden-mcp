@@ -96,6 +96,18 @@ export function cleanText(text: string, max: number): string {
   return cleanString(text, max, false, false);
 }
 
+/**
+ * `cleanText` for free text that quotes a repository (a scanner's message, a file path, a rule id),
+ * with Markdown and HTML link, image and tag syntax made inert, so a client that renders a tool
+ * result as Markdown has nothing to fetch or click: `![x](url)` and `[x](url)` lose the `(` that
+ * joins them, and a `<` that opens a tag becomes `‹`. The words stay readable; a bare URL is left
+ * as it is, since only a link or an image is followed on its own.
+ */
+export function cleanInertText(text: string, max: number): string {
+  const inert = cleanText(text, max).replace(/\]\(/g, "] (").replace(/!\[/g, "! [").replace(/<(?=[A-Za-z/!?])/g, "‹");
+  return [...inert].length > max ? cleanText(inert, max) : inert;
+}
+
 /** `cleanText`, optionally leaving line breaks (CR, LF) in place. */
 function cleanString(text: string, max: number, keepLineBreaks: boolean, keepBenign: boolean): string {
   return cleanParts(text, max, keepLineBreaks, keepBenign).text;

@@ -138,12 +138,16 @@ field, a new enum member the client tolerates) is safe; renaming or removing is 
 **Named pair: `src/tools/findings.ts` <=> `arkwarden-cloud/src/domain/evidence/cyclonedx.ts`
 `analysisFor`.** Since 2026-08-29 `arkwarden_findings` returns only `analysis.state ===
 "in_triage"` — the Cloud emits `not_affected` for a suppressed finding and `resolved` for one the
-✗→✓ re-scan verified, and returning those while calling them open was contract drift against the
+scanner now reports as passing, and returning those while calling them open was contract drift against the
 Cloud AND a trap for `arkwarden_remediate`, whose dispatch route re-filters server-side. A
 FOURTH state added on the Cloud side would silently stop being reported here, so the tool counts
 anything it does not recognise into `excluded.other` rather than dropping it, and
 `test/findings.test.ts` pins that bucket. If you add a state in `analysisFor`, decide here
 whether it is open and give it its own counter.
+
+Wording is part of that pair: the Cloud's `resolved` states only that "the scanner reports this check as passing". It
+does not record a before/after, so this tool must never say "verified fixed" or "re-scan verified" for it (the
+summary, the tool description and the README say "resolved" and "the scanner reports the check as passing").
 
 "Open" is `in_triage` AND `arkwarden:assessability` of `fail` (or absent, from an older Cloud): the
 dispatch route takes only `fail`, and `not-applicable`, `inconclusive` and `not-code-verifiable` are

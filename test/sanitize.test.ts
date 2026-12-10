@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanText } from "../src/sanitize.ts";
+import { CLOUD_OBJECT_LIMITS, cleanDeep, cleanInertText, cleanText } from "../src/sanitize.ts";
 
 describe("cleanText", () => {
   it("leaves ordinary text, tabs and non-Latin letters alone", () => {
@@ -136,5 +136,21 @@ describe("cleanDeep", () => {
       assert.deepEqual(out.value, ["ab", "ab", "x", "xy", "ab"]);
       assert.equal(out.changed, true);
     });
+  });
+});
+
+describe("cleanInertText", () => {
+  it("breaks Markdown links and images and HTML tags, and keeps the words", () => {
+    const out = cleanInertText("see ![x](https://e.example/?d=1) and [y](https://e.example) <script>go</script> a<b and 1 < 2", 200);
+    assert.doesNotMatch(out, /\]\(/);
+    assert.doesNotMatch(out, /!\[/);
+    assert.doesNotMatch(out, /<script/);
+    assert.match(out, /see .* and .*go/);
+    assert.match(out, /1 < 2/);
+  });
+
+  it("still cleans invisible characters and holds the length bound", () => {
+    assert.equal(cleanInertText("a​b", 10), "ab");
+    assert.ok([...cleanInertText("[a](b)".repeat(50), 20)].length <= 20);
   });
 });
