@@ -52,7 +52,11 @@ async function verify(args: Record<string, unknown>) {
   try {
     const result = await client.callTool({ name: "arkwarden_verify_evidence", arguments: args });
     const text = (result.content as Array<{ text?: string }>)[0]?.text ?? "";
-    return { isError: result.isError === true, text, structured: result.structuredContent };
+    return {
+      isError: result.isError === true,
+      text,
+      structured: (result.structuredContent ?? {}) as Record<string, unknown>,
+    };
   } finally {
     await close();
   }
@@ -62,7 +66,7 @@ test("a signed bundle given as an object verifies through a real client", async 
   const { bundle, fingerprint } = signedBundle();
   const out = await verify({ bundle, expectedFingerprint: fingerprint });
   assert.equal(out.isError, false);
-  assert.equal(out.structured?.integrityVerified, true);
+  assert.equal(out.structured.integrityVerified, true);
 });
 
 test("an object bundle with a top-level __proto__ key is refused, not verified without it", async () => {
@@ -75,7 +79,7 @@ test("an object bundle with a top-level __proto__ key is refused, not verified w
   const out = await verify({ bundle: doctored });
   assert.equal(out.isError, true);
   assert.match(out.text, /__proto__/);
-  assert.notEqual(out.structured?.integrityVerified, true);
+  assert.notEqual(out.structured.integrityVerified, true);
 });
 
 test("an object bundle with a nested __proto__ key is refused", async () => {

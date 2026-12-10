@@ -26,7 +26,8 @@
  *   - New tokens are rate-limited per network address, so a flood of made-up ones
  *     from one address cannot crowd out other callers' real tokens.
  *   - In-flight requests are capped so a flood can't exhaust memory, and one token
- *     may hold only a share of the slots.
+ *     may hold only a share of the slots. A request that holds a slot must send its
+ *     whole body within ARKWARDEN_MCP_BODY_TIMEOUT_MS (10 s), or it is cut off.
  */
 
 import { bootOrExit } from "./boot.js";
@@ -95,6 +96,13 @@ const MAX_INFLIGHT_PER_ADDRESS = parsePositiveInt(
   "ARKWARDEN_MCP_MAX_INFLIGHT_PER_ADDRESS",
 );
 
+// Time a request has to send its whole body once it holds a slot (default 10 s).
+const BODY_TIMEOUT_MS = parsePositiveInt(
+  process.env.ARKWARDEN_MCP_BODY_TIMEOUT_MS,
+  10_000,
+  "ARKWARDEN_MCP_BODY_TIMEOUT_MS",
+);
+
 // New tokens one address may put to the Cloud in a minute (cached answers are free).
 const MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE = parsePositiveInt(
   process.env.ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE,
@@ -117,6 +125,7 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: MAX_INFLIGHT_PER_CLIENT,
     maxInflightPerAddress: MAX_INFLIGHT_PER_ADDRESS,
+    bodyTimeoutMs: BODY_TIMEOUT_MS,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
     tokenCheck: { maxChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE },
   }),
@@ -139,6 +148,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),
     maxInflightPerAddress: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_ADDRESS),
+    bodyTimeoutMs: BODY_TIMEOUT_MS,
     maxTokenChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
   });
