@@ -9,6 +9,14 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # A bump of a package the published tarball ships (its npm-shrinkwrap.json pins the whole
+    # production graph) must reach consumers, so it is a `deps` commit: a visible changelog
+    # section, which makes release-please open a release. A `chore` commit is hidden
+    # there and a `build` one is unlisted, so neither opens one. Dev-only bumps change nothing
+    # that ships, so they stay `chore` and release nothing.
+    commit-message:
+      prefix: "deps"
+      prefix-development: "chore"
     # The runtime floor is Node 20, so the types stay on 20 (package.json).
     ignore:
       - dependency-name: "@types/node"
@@ -16,13 +24,16 @@ updates:
     groups:
       dev-tooling:
         patterns:
+          - "@modelcontextprotocol/client"
           - "@biomejs/*"
           - "c8"
           - "knip"
           - "tsx"
           - "typescript"
           - "@types/*"
+      # Production packages only, so the group's commit is a `deps` one and releases.
       mcp-sdk:
+        dependency-type: "production"
         patterns:
           - "@modelcontextprotocol/*"
 
