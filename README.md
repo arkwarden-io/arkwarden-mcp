@@ -164,7 +164,7 @@ npm run inspector      # open the MCP Inspector against the stdio server
 ### MCP Inspector
 
 ```bash
-npx -y @modelcontextprotocol/inspector npx -y -p @arkwarden/mcp arkwarden-mcp
+npx @modelcontextprotocol/inspector@2.18.0 npx -y -p @arkwarden/mcp arkwarden-mcp
 ```
 
 Set `ARKWARDEN_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
