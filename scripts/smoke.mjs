@@ -68,3 +68,68 @@ if (noTok.isError !== true) throw new Error("expected graceful auth error");
 
 await client.close();
 console.log("SMOKE OK");
+
+// The HTTP entrypoint (the Docker CMD) is where the environment is mapped onto the transport's
+// safety checks, and nothing else runs it. Boot the built file: an unsafe bind must refuse to start,
+// and a safe one must answer /healthz and refuse /mcp without a bearer.
+const { spawn } = await import("node:child_process");
+const { once } = await import("node:events");
+
+const httpEnv = (extra) => ({
+  ...process.env,
+  ARKWARDEN_MCP_LOG_LEVEL: "warn",
+  ARKWARDEN_MCP_ENABLE_WRITE_TOOLS: "0",
+  ...extra,
+});
+
+// Exposed on every interface with no origin allow-list: it must exit non-zero, not listen.
+const unsafe = spawn(process.execPath, ["dist/http.js"], {
+  env: httpEnv({ ARKWARDEN_MCP_BIND_ADDRESS: "0.0.0.0", PORT: "0" }),
+  stdio: "ignore",
+});
+const [unsafeCode] = await Promise.race([
+  once(unsafe, "exit"),
+  new Promise((_, reject) =>
+    setTimeout(() => {
+      unsafe.kill();
+      reject(new Error("an unsafe HTTP bind did not exit within 10 s"));
+    }, 10_000),
+  ),
+]);
+if (unsafeCode === 0 || unsafeCode === null)
+  throw new Error(`an unsafe HTTP bind must exit non-zero, got ${unsafeCode}`);
+console.log("http unsafe bind refused, exit", unsafeCode);
+
+// A loopback boot on a free port.
+const { createServer } = await import("node:net");
+const port = await new Promise((resolve, reject) => {
+  const probe = createServer();
+  probe.on("error", reject);
+  probe.listen(0, "127.0.0.1", () => {
+    const { port: free } = probe.address();
+    probe.close(() => resolve(free));
+  });
+});
+const http = spawn(process.execPath, ["dist/http.js"], {
+  env: httpEnv({ ARKWARDEN_MCP_BIND_ADDRESS: "127.0.0.1", PORT: String(port) }),
+  stdio: "ignore",
+});
+try {
+  let health;
+  for (let attempt = 0; attempt < 50 && !health?.ok; attempt += 1) {
+    health = await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined);
+    if (!health?.ok) await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!health?.ok) throw new Error("dist/http.js did not serve /healthz");
+  const mcp = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (mcp.status !== 401) throw new Error(`/mcp without a bearer must be 401, got ${mcp.status}`);
+  console.log("http boot ok: /healthz 200, /mcp without a bearer 401");
+} finally {
+  http.kill();
+}
+
+console.log("HTTP SMOKE OK");
