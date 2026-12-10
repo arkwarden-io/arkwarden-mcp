@@ -9,6 +9,8 @@ on:
     branches: [main]
     paths:
       - Dockerfile
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
       - package.json
       - npm-shrinkwrap.json
       - tsconfig.json
@@ -17,6 +19,8 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
       - package.json
       - npm-shrinkwrap.json
       - tsconfig.json
