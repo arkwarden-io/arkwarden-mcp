@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasProtoKey, parseStrictJson, StrictJsonError } from "../src/evidence/strictJson.ts";
+import { findBundleProblem, MAX_BUNDLE_NODES, parseStrictJson, StrictJsonError } from "../src/evidence/strictJson.ts";
 
 test("parses what JSON.parse parses, to the same value", () => {
   const samples = [
@@ -32,10 +32,26 @@ test("refuses malformed text and bounds nesting", () => {
   assert.throws(() => parseStrictJson("[".repeat(500) + "]".repeat(500)), /nesting too deep/);
 });
 
-test("hasProtoKey finds an own __proto__ key in an object, not an inherited one", () => {
+test("findBundleProblem finds an own __proto__ key in an object, not an inherited one", () => {
   const own = JSON.parse('{"a":{"__proto__":{"x":1}}}');
-  assert.equal(hasProtoKey(own), true);
-  assert.equal(hasProtoKey(JSON.parse('[{"b":{"__proto__":1}}]')), true);
-  assert.equal(hasProtoKey({ a: { b: 1 } }), false);
-  assert.equal(hasProtoKey(null), false);
+  assert.equal(findBundleProblem(own), "proto");
+  assert.equal(findBundleProblem(JSON.parse('[{"b":{"__proto__":1}}]')), "proto");
+  assert.equal(findBundleProblem(JSON.parse('{"__proto__":{"x":1}}')), "proto");
+  assert.equal(findBundleProblem({ a: { b: 1 } }), null);
+  assert.equal(findBundleProblem(null), null);
+});
+
+test("findBundleProblem fails closed past the nesting limit instead of ceasing to look", () => {
+  let deep: unknown = JSON.parse('{"__proto__":1}');
+  for (let i = 0; i < 150; i++) deep = { n: deep };
+  assert.equal(findBundleProblem(deep), "deep");
+  let ok: unknown = 1;
+  for (let i = 0; i < 90; i++) ok = { n: ok };
+  assert.equal(findBundleProblem(ok), null);
+});
+
+test("findBundleProblem bounds the number of values it will let through", () => {
+  assert.equal(findBundleProblem(new Array(MAX_BUNDLE_NODES - 1).fill(0)), null);
+  assert.equal(findBundleProblem(new Array(MAX_BUNDLE_NODES).fill(0)), "large");
+  assert.equal(findBundleProblem({ a: new Array(MAX_BUNDLE_NODES).fill({}) }), "large");
 });

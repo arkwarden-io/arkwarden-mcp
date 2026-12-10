@@ -99,10 +99,45 @@ export function parseStrictJson(text: string): unknown {
   return result;
 }
 
-/** True when `value` (an already-parsed object) carries an own `__proto__` key anywhere. */
-export function hasProtoKey(value: unknown, depth = 0): boolean {
-  if (depth > MAX_DEPTH || value === null || typeof value !== "object") return false;
-  if (Array.isArray(value)) return value.some((v) => hasProtoKey(v, depth + 1));
-  if (Object.hasOwn(value, "__proto__")) return true;
-  return Object.values(value).some((v) => hasProtoKey(v, depth + 1));
+/**
+ * The most values (every object, array, key's value and array element) an evidence bundle may
+ * hold. The verifier canonicalises the whole bundle synchronously on the server's one thread, at
+ * roughly 3 microseconds a value, so an unbounded bundle would hold every other caller up. A
+ * Cloud bundle is far smaller than this.
+ */
+export const MAX_BUNDLE_NODES = 100_000;
+
+/** Why an already-parsed bundle object is refused: it carries an own `__proto__` key, it nests
+ *  deeper than the string parser allows, or it holds more than MAX_BUNDLE_NODES values. */
+export type BundleProblem = "proto" | "deep" | "large";
+
+/**
+ * Walks an already-parsed bundle object once and returns the first reason to refuse it, or null.
+ * An object has been through the caller's JSON decoder, which may have dropped a repeated key, so
+ * only a `__proto__` key can still be seen here; what the string path refuses (see
+ * parseStrictJson) the object path must refuse as well, and fail closed past the depth limit
+ * rather than stop looking.
+ */
+export function findBundleProblem(value: unknown): BundleProblem | null {
+  let nodes = 0;
+  const walk = (v: unknown, depth: number): BundleProblem | null => {
+    nodes += 1;
+    if (nodes > MAX_BUNDLE_NODES) return "large";
+    if (v === null || typeof v !== "object") return null;
+    if (depth > MAX_DEPTH) return "deep";
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        const problem = walk(item, depth + 1);
+        if (problem) return problem;
+      }
+      return null;
+    }
+    if (Object.hasOwn(v, "__proto__")) return "proto";
+    for (const item of Object.values(v)) {
+      const problem = walk(item, depth + 1);
+      if (problem) return problem;
+    }
+    return null;
+  };
+  return walk(value, 0);
 }

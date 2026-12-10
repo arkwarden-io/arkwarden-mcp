@@ -27,8 +27,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DEFAULT_EVIDENCE_FINGERPRINTS } from "../evidence/fingerprints.js";
-import { hasProtoKey, parseStrictJson, StrictJsonError } from "../evidence/strictJson.js";
-import { type VerificationResult, verifyEvidenceBundle } from "../evidence/verify.js";
+import {
+  type BundleProblem,
+  findBundleProblem,
+  MAX_BUNDLE_NODES,
+  parseStrictJson,
+  StrictJsonError,
+} from "../evidence/strictJson.js";
+import { normalizeFingerprint, type VerificationResult, verifyEvidenceBundle } from "../evidence/verify.js";
 import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
 import { fail, guard, ok } from "./shared.js";
 
@@ -93,7 +99,16 @@ const outputShape = {
 
 const inputShape = {
   bundle: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    // Not z.record(): Zod builds a NEW object and drops an own `__proto__` key on the way, so the
+    // handler would hash a document the caller never sent. This keeps the caller's own object, and
+    // findBundleProblem then sees every key it carries. `.meta` keeps the advertised JSON Schema.
+    .union([
+      z.string(),
+      z
+        .any()
+        .refine((v) => typeof v === "object" && v !== null && !Array.isArray(v), "must be a JSON object")
+        .meta({ type: "object", additionalProperties: true }),
+    ])
     .describe(
       "The evidence bundle to verify — either the JSON object (as returned by arkwarden_evidence_export under `bundle`) or its raw JSON string.",
     ),
@@ -165,21 +180,27 @@ function cleanVerification(result: VerificationResult): VerificationResult {
 type PinSource = "builtin" | "env" | "caller";
 
 /** Which pin source vouches for the bundle's key: the first whose pins ALONE
- *  confirm it, so a key pinned both built-in and by the caller counts as built-in. */
+ *  confirm it, so a key pinned both built-in and by the caller counts as built-in.
+ *  Read off the fingerprint the verifier already derived from the key, so the bundle is
+ *  not canonicalised and hashed again for every source. */
 function pinSourceOf(
-  bundle: Record<string, unknown>,
+  result: VerificationResult,
   sources: Array<[PinSource, string[]]>,
 ): PinSource | null {
+  const derived = result.signature?.fingerprintSha256;
+  if (!derived) return null;
+  const key = normalizeFingerprint(derived);
   for (const [source, pins] of sources) {
-    if (
-      pins.length > 0 &&
-      verifyEvidenceBundle(bundle, { pinnedFingerprints: pins })
-        .provenanceConfirmed === true
-    )
-      return source;
+    if (pins.some((pin) => normalizeFingerprint(pin) === key)) return source;
   }
   return null;
 }
+
+const BUNDLE_PROBLEMS: Record<BundleProblem, string> = {
+  proto: 'The bundle carries a "__proto__" key and is not accepted.',
+  deep: "The bundle is nested too deeply to be accepted.",
+  large: `The bundle holds more than ${MAX_BUNDLE_NODES} values and is not accepted: it is hashed in full on this server's one thread. A bundle exported by ArkWarden Cloud is far smaller.`,
+};
 
 /** Pinned fingerprints from the environment (comma/space separated), if any. */
 function envFingerprints(): string[] {
@@ -227,14 +248,15 @@ export function registerVerifyEvidence(server: McpServer): void {
           }
         } else {
           parsed = bundle;
-          // An object has already been parsed by the caller's client, which may have
-          // dropped a duplicate key; only a `__proto__` key can still be seen here.
-          if (hasProtoKey(parsed)) return fail('The bundle carries a "__proto__" key and is not accepted.');
         }
 
         if (!parsed || typeof parsed !== "object") {
           return fail("The bundle must be a JSON object or JSON string.");
         }
+        // Both forms: what the string parser refuses (a `__proto__` key, nesting past its limit)
+        // the object form must be refused for too, and the work below is bounded by the size.
+        const problem = findBundleProblem(parsed);
+        if (problem) return fail(BUNDLE_PROBLEMS[problem]);
 
         // Built-in published pins first, then the env allow-list, then the per-call
         // argument — all three EXTEND the pin set (none replaces the others), so a
@@ -252,10 +274,7 @@ export function registerVerifyEvidence(server: McpServer): void {
         // (or whatever prompt) chose the bundle can choose it too — so a match on
         // it alone proves "signed by the key you named", not "signed by
         // arkwarden", and must not read as AUTHENTIC.
-        const pinSource =
-          result.provenanceConfirmed === true
-            ? pinSourceOf(parsed, sources)
-            : null;
+        const pinSource = result.provenanceConfirmed === true ? pinSourceOf(result, sources) : null;
         const callerOnly = pinSource === "caller";
 
         const verdict = !result.hashMatches
