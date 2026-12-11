@@ -35,7 +35,12 @@ import {
   parseStrictJson,
   StrictJsonError,
 } from "../evidence/strictJson.js";
-import { normalizeFingerprint, type VerificationResult, verifyEvidenceBundle } from "../evidence/verify.js";
+import {
+  CanonicalizeError,
+  normalizeFingerprint,
+  type VerificationResult,
+  verifyEvidenceBundle,
+} from "../evidence/verify.js";
 import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
 import { fail, guard, ok } from "./shared.js";
 
@@ -269,7 +274,15 @@ export function registerVerifyEvidence(server: McpServer): void {
           ["caller", expectedFingerprint ? [expectedFingerprint] : []],
         ];
         const pinnedFingerprints = sources.flatMap(([, pins]) => pins);
-        const result = cleanVerification(verifyEvidenceBundle(parsed, { pinnedFingerprints }));
+        let verification: VerificationResult;
+        try {
+          verification = verifyEvidenceBundle(parsed, { pinnedFingerprints });
+        } catch (error) {
+          if (error instanceof CanonicalizeError)
+            return fail(`The bundle is not accepted: ${error.message}, so its content hash cannot be checked.`);
+          throw error;
+        }
+        const result = cleanVerification(verification);
 
         // Only a built-in or operator-configured pin is ArkWarden provenance.
         // `expectedFingerprint` arrives in the same call as the bundle — whoever
