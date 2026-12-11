@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { arkwardenApiError } from "../api/errors.js";
 import { logger } from "../logger.js";
+import { withCallerSignal } from "../requestContext.js";
 
 /**
  * owner, repo and remediation id go into the request PATH, so they are limited to
@@ -81,13 +82,17 @@ export function fail(message: string): ToolResult {
 
 /**
  * Wrap a handler so a thrown `arkwardenApiError` becomes a clean message and any
- * other throw is logged and reported generically (no stack leak to the client).
+ * other throw is logged and reported generically (no stack leak, and none of the
+ * runtime's own message text, to the client).
+ *
+ * The request's abort signal (the SDK passes it as `ctx.mcpReq.signal`) is made current for
+ * the handler, so a Cloud call it starts stops when the caller cancels or disconnects.
  */
 export function guard<Args>(
   toolName: string,
   handler: (args: Args) => Promise<ToolResult>,
-): (args: Args) => Promise<ToolResult> {
-  return async (args: Args) => {
+): (args: Args, ctx?: { mcpReq?: { signal?: AbortSignal } }) => Promise<ToolResult> {
+  return async (args: Args, ctx) => {
     const started = Date.now();
     // One info line per call (tool, repo, outcome, duration), so a remediation
     // dispatched through the hosted transport can be traced. Arguments other than
@@ -104,7 +109,7 @@ export function guard<Args>(
       });
     };
     try {
-      const result = await handler(args);
+      const result = await withCallerSignal(ctx?.mcpReq?.signal, () => handler(args));
       done(result.isError ? "error" : "ok");
       return result;
     } catch (error) {
@@ -116,11 +121,7 @@ export function guard<Args>(
       logger.error(`tool ${toolName} threw`, {
         error: error instanceof Error ? error.message : String(error),
       });
-      return fail(
-        `The ${toolName} tool failed unexpectedly: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      return fail(`The ${toolName} tool failed unexpectedly. The details are in the server log.`);
     }
   };
 }

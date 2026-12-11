@@ -9,6 +9,7 @@
 
 import { createHash } from "node:crypto";
 import type { Config } from "../config.js";
+import { currentCallerSignal } from "../requestContext.js";
 import { SERVER_VERSION } from "../version.js";
 import { describeApiFailure, arkwardenApiError } from "./errors.js";
 
@@ -169,6 +170,10 @@ export class arkwardenClient {
     assertConfined(url, this.config.apiUrl);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    // The MCP caller going away (a cancel, a closed connection) stops the call too, rather than
+    // leaving it to run to its timeout and hold its response in memory.
+    const caller = currentCallerSignal();
+    const signal = caller ? AbortSignal.any([controller.signal, caller]) : controller.signal;
 
     const method = options.method ?? "GET";
     const headers: Record<string, string> = {
@@ -193,7 +198,7 @@ export class arkwardenClient {
       const response = await fetch(url, {
         method,
         headers,
-        signal: controller.signal,
+        signal,
         // The bearer must go to the configured host and nowhere else, and an answer
         // from another host is not the Cloud's. Refuse a redirect instead of following it.
         redirect: "manual",
@@ -249,6 +254,9 @@ export class arkwardenClient {
     } catch (error) {
       // A arkwardenApiError (e.g. a 4xx we already mapped) passes through as-is.
       if (error instanceof arkwardenApiError) throw error;
+      if (caller?.aborted) {
+        throw new arkwardenApiError(499, "The request was cancelled before ArkWarden Cloud answered.", "cancelled");
+      }
       if (error instanceof Error && error.name === "AbortError") {
         throw new arkwardenApiError(
           504,

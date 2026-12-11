@@ -84,7 +84,7 @@ class NotEd25519Error extends Error {
 }
 
 /** Normalize a fingerprint for comparison: lowercase hex, colons/whitespace stripped. */
-function normalizeFingerprint(value: string): string {
+export function normalizeFingerprint(value: string): string {
   return value.toLowerCase().replace(/[^0-9a-f]/g, "");
 }
 

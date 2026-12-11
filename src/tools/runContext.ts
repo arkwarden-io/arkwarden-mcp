@@ -20,15 +20,19 @@ import {
   TRUNCATED_NOTE,
   UNTRUSTED_NOTE,
 } from "../sanitize.js";
-import { fail, guard, ok, repoInputShape } from "./shared.js";
+import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
-interface RunContextResponse {
-  settings: unknown;
-  oss: boolean;
-  /** null when the org has no billing plan; surfaced to the agent as "none". */
-  plan: string | null;
-  requiredControls: string[];
-}
+/**
+ * What this tool reads from the Cloud's run-context body. Anything else (a `null`, an array,
+ * a body with no `oss` flag) is an error that names ARKWARDEN_API_URL, never a repo called plain OSS.
+ * `plan` is null when the org has no billing plan; it is surfaced to the agent as "none".
+ */
+const runContextSchema = z.looseObject({
+  settings: z.unknown(),
+  oss: z.boolean(),
+  plan: z.string().nullable(),
+  requiredControls: z.unknown().optional(),
+});
 
 const outputShape = {
   owner: z.string(),
@@ -72,20 +76,15 @@ export function registerRunContext(
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_run_context", async ({ owner, repo }) => {
-      const data = await client.getJson<RunContextResponse>({
-        path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/run-context`,
-        owner,
-        repo,
-      });
-
-      if (
-        (typeof data.plan !== "string" && data.plan !== null) ||
-        typeof data.oss !== "boolean"
-      ) {
-        return fail(
-          "ArkWarden Cloud returned an unrecognized run-context payload (no plan or oss flag).",
-        );
-      }
+      const data = parseCloudResponse(
+        runContextSchema,
+        await client.getJson<unknown>({
+          path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/run-context`,
+          owner,
+          repo,
+        }),
+        "run-context",
+      );
 
       const settings = cleanDeep(data.settings ?? null, CLOUD_OBJECT_LIMITS);
       const structured = {

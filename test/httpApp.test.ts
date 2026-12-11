@@ -630,6 +630,64 @@ describe("nothing is read before the bearer check", () => {
   });
 });
 
+describe("a body that does not arrive", () => {
+  const toolsList = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const mcpHeaders = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+
+  /** Headers plus a first byte of a large declared body, then silence: a slot held by a trickle. */
+  function trickle(port: number, token: string): Promise<{ status: number; req: ReturnType<typeof httpRequest> }> {
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/mcp",
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": "4000000", ...bearer(token) },
+        },
+        (res) => {
+          res.resume();
+          resolve({ status: res.statusCode ?? 0, req });
+        },
+      );
+      req.on("error", () => {});
+      req.write(" ");
+      after(() => void req.destroy());
+      setTimeout(() => reject(new Error("no answer while the body stalled")), 3000).unref();
+    });
+  }
+
+  it("is answered 408 once its deadline passes, whichever token holds the slot", async () => {
+    const { port } = await start({ bodyTimeoutMs: 150 });
+    const [a, b] = await Promise.all([trickle(port, TOKEN_A), trickle(port, TOKEN_B)]);
+    assert.equal(a.status, 408);
+    assert.equal(b.status, 408);
+  });
+
+  it("frees its in-flight slot at the deadline, so the next caller is served", async () => {
+    const { url, port } = await start({ maxInflight: 1, bodyTimeoutMs: 150 });
+    const held = trickle(port, TOKEN_A);
+    // Until the deadline the only slot is taken, and the next caller is told so.
+    await new Promise((r) => setTimeout(r, 40));
+    const refused = await fetch(`${url}/mcp`, { method: "POST", headers: { ...mcpHeaders, ...bearer(TOKEN_B) }, body: toolsList });
+    assert.equal(refused.status, 503);
+    assert.equal((await held).status, 408);
+    await new Promise((r) => setTimeout(r, 50));
+    const client = await connect(url, bearer(TOKEN_B));
+    assert.ok((await client.listTools()).tools.length > 0);
+    await client.close();
+  });
+
+  it("does not touch a request whose body arrived in time, however long its tool call runs", async () => {
+    const { url } = await start({ bodyTimeoutMs: 50 });
+    const client = await connect(url, bearer(TOKEN_A));
+    await new Promise((r) => setTimeout(r, 120));
+    const { tools } = await client.listTools();
+    assert.ok(tools.length > 0);
+    await client.close();
+  });
+});
+
 /** A stand-in Cloud on a loopback port: it records which token each call carried and
  *  answers with a finding named for the caller, so a leak between callers shows up in
  *  the result. */

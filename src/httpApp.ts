@@ -56,6 +56,12 @@ import { addressKey, createTokenVerifier, type TokenVerifierOptions, tokenKey } 
  *  evidence bundle handed to `arkwarden_verify_evidence`. */
 const JSON_LIMIT = "4mb";
 
+/** How long a request has to deliver its whole body once it holds an in-flight slot. A tool call
+ *  is a few hundred bytes (the largest, an evidence bundle, is capped at JSON_LIMIT), so this is
+ *  generous, and what it prevents is a slot held for the full request timeout by a body that is
+ *  trickled a byte at a time. */
+const DEFAULT_BODY_TIMEOUT_MS = 10_000;
+
 /** An Express request carrying the caller's token for the Node adapter to forward. */
 type AuthedRequest = Request & { auth?: AuthInfo };
 
@@ -83,6 +89,9 @@ export interface HttpAppOptions {
    *  With N > 0 a request's address for the per-address token-check limit is the Nth entry
    *  from the right of `X-Forwarded-For`; see `clientAddress`. */
   trustedProxyHops?: number;
+  /** Milliseconds a request may take to send its whole body after its headers, before it is
+   *  answered 408 and its connection dropped, freeing the in-flight slot it holds. Default 10 s. */
+  bodyTimeoutMs?: number;
   /** How the Cloud is asked about a token: cache lifetimes and bounds. For a test. */
   tokenCheck?: Omit<TokenVerifierOptions, "config">;
 }
@@ -104,6 +113,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     options.maxInflightPerAddress ?? Math.max(1, Math.ceil(maxInflight / 2)),
   );
   const trustedProxyHops = options.trustedProxyHops ?? 0;
+  const bodyTimeoutMs = options.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS;
   const verifier = createTokenVerifier({ ...options.tokenCheck, config });
 
   // The SDK only turns on its own localhost Host/Origin validation for a bind of
@@ -304,7 +314,17 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     inflight += 1;
     inflightByClient.set(client, mine + 1);
     inflightByAddress.set(address, fromAddress + 1);
+    // A slot costs the same whether or not the body ever arrives, so the body gets a deadline
+    // of its own: a caller that trickles it (or declares a large one and stops) is answered
+    // 408 and cut off, rather than holding the slot until the request timeout.
+    const bodyTimer = setTimeout(() => {
+      if (req.complete || res.headersSent) return;
+      refuse(res, 408, -32000, "The request body was not received in time.");
+      res.once("finish", () => req.destroy());
+    }, bodyTimeoutMs);
+    bodyTimer.unref();
     res.once("close", () => {
+      clearTimeout(bodyTimer);
       inflight -= 1;
       release(inflightByClient, client);
       release(inflightByAddress, address);

@@ -101,8 +101,8 @@ jobs:
     name: publish to npm
     needs: [release-please, build]
     if: ${{ github.ref == 'refs/heads/main' && needs.release-please.outputs.release_created == 'true' }}
-    # Protected environment: main only. NPM_TOKEN (first publish only) lives here,
-    # and the npm trusted publisher requires this environment.
+    # Protected environment: main only. The npm trusted publisher requires this environment.
+    # No npm token is stored anywhere: the first publish of a package name is made by hand.
     environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -141,28 +141,9 @@ jobs:
             console.log(`npm ${have} supports OIDC trusted publishing`);
           ' "$(npm --version)"
 
-      # BOOTSTRAP ONLY. A trusted publisher can only be configured on a package that
-      # already exists, so the very first publish needs a token. When the NPM_TOKEN
-      # secret is set it is used; when it is unset or empty NODE_AUTH_TOKEN is left
-      # alone and npm authenticates through OIDC. It has to be written conditionally:
-      # an EMPTY NODE_AUTH_TOKEN is still a value, and npm would use it instead of
-      # falling back to OIDC. Delete the secret once the trusted publisher is set up.
-      - name: Use NPM_TOKEN when it is set
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "::add-mask::$NPM_TOKEN"
-            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
-            echo "Publishing with NPM_TOKEN (bootstrap)"
-          else
-            echo "NPM_TOKEN is not set: publishing through OIDC trusted publishing"
-          fi
-
-      # Without NPM_TOKEN, npm exchanges the GitHub OIDC id-token for a short-lived
-      # registry credential via the configured trusted publisher. --provenance
-      # attaches the build attestation (the repository is public).
+      # npm exchanges the GitHub OIDC id-token for a short-lived registry credential via
+      # the configured trusted publisher; no NODE_AUTH_TOKEN is set, so nothing can override
+      # that. --provenance attaches the build attestation (the repository is public).
       # --ignore-scripts: `prepublishOnly` would clean and rebuild, and there is
       # no install here to build with; the package is the `dist` the build job made.
       - name: Publish

@@ -64,7 +64,7 @@
     "smoke": "npm run build && node scripts/smoke.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "fingerprint": "node scripts/derive-fingerprint.mjs",
-    "inspector": "npx -y @modelcontextprotocol/inspector tsx src/stdio.ts",
+    "inspector": "npx @modelcontextprotocol/inspector@2.18.0 tsx src/stdio.ts",
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {

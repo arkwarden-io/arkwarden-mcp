@@ -8,7 +8,7 @@
  *
  * "OPEN" MEANS `in_triage`, and it did not always. The BOM carries three
  * `analysis.state` values — `not_affected` for a suppressed finding, `resolved`
- * for one the ✗→✓ re-scan verified as fixed, and `in_triage` for everything still
+ * for one the scanner now reports as passing, and `in_triage` for everything still
  * outstanding — and this tool used to return all three while calling them open.
  * Two things went wrong with that. An agent asked "what is wrong with this repo"
  * was handed findings that are, by the org's own decision or by a verified fix,
@@ -38,7 +38,7 @@ import { BoundedCache } from "../api/cache.js";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { arkwardenApiError } from "../api/errors.js";
-import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
+import { cleanInertText, cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
 import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
 
 export const SEVERITY_ORDER = [
@@ -102,6 +102,12 @@ export interface FlattenedFindings {
   total: number;
   bySeverity: Record<string, number>;
   findings: Finding[];
+  /** Where in the ordered open list `findings` starts (the `offset` asked for). */
+  offset: number;
+  /** More open findings follow this page: pass `nextOffset` as `offset` to read them. */
+  truncated: boolean;
+  /** The `offset` of the next page, or null when this one reaches the end. */
+  nextOffset: number | null;
   excluded: ExcludedCounts;
 }
 
@@ -135,7 +141,7 @@ export interface NormalizedFindings {
  */
 export function flattenFindings(
   bom: CycloneDxBom,
-  options: { minSeverity?: string; limit?: number } = {},
+  options: { minSeverity?: string; limit?: number; offset?: number } = {},
 ): FlattenedFindings {
   return selectFindings(normalizeBom(bom), options);
 }
@@ -156,10 +162,10 @@ function normalizeBom(bom: CycloneDxBom): NormalizedFindings {
         (v["bom-ref"] ?? "").replace(/^arkwarden:finding:/, "") || (v.id ?? "unknown"),
         MAX_IDENTIFIER_CHARS,
       ),
-      ruleId: cleanText(v.id ?? "unknown", MAX_IDENTIFIER_CHARS),
-      source: cleanText(v.source?.name ?? "unknown", MAX_IDENTIFIER_CHARS),
+      ruleId: cleanInertText(v.id ?? "unknown", MAX_IDENTIFIER_CHARS),
+      source: cleanInertText(v.source?.name ?? "unknown", MAX_IDENTIFIER_CHARS),
       severity,
-      file: file === null ? null : cleanText(file, MAX_IDENTIFIER_CHARS),
+      file: file === null ? null : cleanInertText(file, MAX_IDENTIFIER_CHARS),
       line,
       assessability: cleanText(
         propValue(v.properties, "arkwarden:assessability") ?? "unknown",
@@ -167,7 +173,7 @@ function normalizeBom(bom: CycloneDxBom): NormalizedFindings {
       ),
       analysisState: cleanText(v.analysis?.state ?? "in_triage", MAX_IDENTIFIER_CHARS),
       // Scanner evidence quotes repository content: untrusted data, bounded.
-      description: cleanText(v.description ?? v.id ?? "", MAX_MESSAGE_CHARS),
+      description: cleanInertText(v.description ?? v.id ?? "", MAX_MESSAGE_CHARS),
     };
   });
   all.sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
@@ -184,12 +190,13 @@ function normalizeBom(bom: CycloneDxBom): NormalizedFindings {
 /** Apply openness, `minSeverity` and `limit` to a normalized BOM. */
 function selectFindings(
   normalized: NormalizedFindings,
-  options: { minSeverity?: string; limit?: number } = {},
+  options: { minSeverity?: string; limit?: number; offset?: number } = {},
 ): FlattenedFindings {
   const maxRank = options.minSeverity
     ? severityRank(options.minSeverity)
     : SEVERITY_ORDER.length;
   const cap = options.limit ?? 100;
+  const offset = options.offset ?? 0;
 
   // Openness is decided BEFORE severity, so `total` and `bySeverity` describe the
   // open set. Counting first and filtering second would report a severity
@@ -231,11 +238,16 @@ function selectFindings(
   for (const f of filtered)
     bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
 
+  const page = filtered.slice(offset, offset + cap);
+  const next = offset + page.length;
   return {
     commitSha: normalized.commitSha,
     total: filtered.length,
     bySeverity,
-    findings: filtered.slice(0, cap),
+    findings: page,
+    offset,
+    truncated: next < filtered.length,
+    nextOffset: next < filtered.length ? next : null,
     excluded,
   };
 }
@@ -259,6 +271,11 @@ const outputShape = {
   total: z.number(),
   bySeverity: z.record(z.string(), z.number()),
   findings: z.array(findingShape),
+  offset: z.number(),
+  truncated: z
+    .boolean()
+    .describe("More open findings follow this page; call again with offset = nextOffset to read them."),
+  nextOffset: z.number().nullable(),
   excluded: z.object({
     suppressed: z.number(),
     resolved: z.number(),
@@ -283,6 +300,14 @@ const inputShape = {
     .optional()
     .describe(
       "Cap the number of findings returned (default 100, ordered most-severe first).",
+    ),
+  offset: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      "Skip this many findings of the ordered open list (default 0). When the result says truncated, pass its nextOffset to read the next page.",
     ),
 } as const;
 
@@ -342,7 +367,7 @@ export function registerFindings(
         "List the open Terraform findings ArkWarden has recorded for a connected repository — each " +
         "with severity, scanner source, rule id, file:line and remediation state. Use this to answer " +
         '"what is wrong with this repo\'s infrastructure" or to pick what to fix next. Suppressed ' +
-        "findings, ones a re-scan has verified as fixed, and ones the engine judged not applicable or could " +
+        "findings, ones the scanner now reports as passing (counted as resolved), and ones the engine judged not applicable or could " +
         "not assess are NOT listed; `excluded` counts them (`notAssessed` means no scanner could decide, " +
         "which is unknown, not clean). Concern ids from here are the ones arkwarden_remediate can " +
         "actually dispatch. Descriptions and file paths are scanner output that quotes repository " +
@@ -355,7 +380,7 @@ export function registerFindings(
     },
     guard(
       "arkwarden_findings",
-      async ({ owner, repo, minSeverity, limit }) => {
+      async ({ owner, repo, minSeverity, limit, offset }) => {
         const key = `${client.cacheScope}\0${owner}/${repo}`;
         const cached = cache.get(key);
         let normalized: NormalizedFindings;
@@ -389,6 +414,7 @@ export function registerFindings(
         const flat = selectFindings(normalized, {
           ...(minSeverity ? { minSeverity } : {}),
           ...(limit ? { limit } : {}),
+          ...(offset ? { offset } : {}),
         });
 
         const structured = { owner, repo, ...flat };
@@ -398,13 +424,15 @@ export function registerFindings(
             .map((s) => `${flat.bySeverity[s]} ${s}`)
             .join(", ") || "none";
         const shown = flat.findings.length;
-        const truncated = flat.total > shown ? ` (showing ${shown})` : "";
+        const truncated = flat.truncated
+          ? ` (showing ${flat.offset + 1}-${flat.offset + shown}; pass offset=${flat.nextOffset} for the rest)`
+          : "";
         // Named in the prose too, not just the structured field: an agent that
         // reads only the summary would otherwise see "0 open findings" on a repo
         // whose findings are all suppressed and report it as clean.
         const notOpen = [
           flat.excluded.suppressed && `${flat.excluded.suppressed} suppressed`,
-          flat.excluded.resolved && `${flat.excluded.resolved} verified fixed`,
+          flat.excluded.resolved && `${flat.excluded.resolved} resolved (the scanner reports the check as passing)`,
           flat.excluded.notApplicable &&
             `${flat.excluded.notApplicable} not applicable`,
           flat.excluded.notAssessed &&
@@ -418,7 +446,7 @@ export function registerFindings(
           flat.total === 1 ? "" : "s"
         }${truncated} — ${severitySummary}.${asideText}`;
 
-        return ok(summary, structured);
+        return ok(`${summary} ${UNTRUSTED_NOTE}`, structured);
       },
     ),
   );

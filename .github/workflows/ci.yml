@@ -58,6 +58,11 @@ jobs:
       - name: Lockfile
         run: npm run lint:lockfile
 
+      # THIRD_PARTY_NOTICES.md names exact package versions and ships in the tarball and the
+      # image, so a dependency bump that leaves it stale must fail here.
+      - name: Third-party notices
+        run: node scripts/third-party-notices.mjs --check
+
       # The shrinkwrap ships to consumers, so a known high or critical advisory in
       # it is shipped with the package. Moderate ones are reported, not gating.
       - name: Audit (shipped dependencies)

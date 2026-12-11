@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import { test } from "node:test";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { MAX_BUNDLE_NODES } from "../src/evidence/strictJson.ts";
 import { canonicalize } from "../src/evidence/verify.ts";
 import { registerVerifyEvidence } from "../src/tools/verifyEvidence.ts";
 
@@ -293,4 +294,44 @@ test("cleans the bundle-supplied strings in the result while still verifying the
     assert.equal(/[​‮]/.test(text), false);
     assert.equal(text.includes(String.fromCodePoint(0xe0049)), false);
   }
+});
+
+test("a bundle past the size bound is refused before anything is hashed", async () => {
+  const { bundle } = signedBundle();
+  const big = { ...bundle, controls: new Array(MAX_BUNDLE_NODES).fill(0) };
+  const result = await setup().run({ bundle: big });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0]?.text ?? "", /more than \d+ values/);
+  // The string form is bounded by the same rule once parsed.
+  const asText = await setup().run({ bundle: JSON.stringify(big) });
+  assert.equal(asText.isError, true);
+  assert.match(asText.content[0]?.text ?? "", /more than \d+ values/);
+});
+
+test("the bundle is canonicalised once however many pin sources are set", async () => {
+  const { bundle, fingerprint } = signedBundle();
+  let reads = 0;
+  const counted = { ...bundle };
+  Object.defineProperty(counted, "org", {
+    enumerable: true,
+    get() {
+      reads += 1;
+      return "acme";
+    },
+  });
+  const { run } = setup();
+  await run({ bundle: counted });
+  const unpinned = reads;
+  reads = 0;
+  const previous = process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+  process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = fingerprint;
+  try {
+    const result = await run({ bundle: counted, expectedFingerprint: fingerprint });
+    assert.equal(result.structuredContent?.pinSource, "env");
+    assert.equal(result.structuredContent?.verified, true);
+  } finally {
+    if (previous === undefined) delete process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS;
+    else process.env.ARKWARDEN_EVIDENCE_FINGERPRINTS = previous;
+  }
+  assert.equal(reads, unpinned);
 });

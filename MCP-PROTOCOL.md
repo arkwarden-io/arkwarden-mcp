@@ -76,13 +76,18 @@ Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
 ## Authentication
 
 - **HTTP transport:** the `Authorization: Bearer akw_…` header on `/mcp` is the caller's
-  own ArkWarden token. The gate checks the scheme and the token's shape, answers `401`
-  (JSON-RPC error `-32001`, `WWW-Authenticate: Bearer`) otherwise — before the body is read
-  — and hands the token to the per-request server factory (`req.auth` → the SDK's
-  `authInfo`). That server asks the Cloud with that token and no other. The server holds no
-  token of its own and has no shared-token fallback. This is a static bearer, not the
-  spec's OAuth authorization flow; the token is opaque to the SDK, which does no
-  verification of it, and the Cloud is what accepts or rejects it.
+  own ArkWarden token. The gate checks the scheme and the token's shape, then asks the
+  Cloud about a token it has not seen (`GET /api/v1/whoami`, answers cached for one
+  minute and, for a refusal, five seconds). A missing, malformed or rejected token is
+  answered `401` (JSON-RPC error `-32001`, `WWW-Authenticate: Bearer`), a Cloud that
+  cannot be asked `503` with `Retry-After` (the gate fails closed: an outage refuses
+  everyone, the token-free tools included), and an address that tries too many new tokens
+  `429` — all before the body is read. Only then is the token handed to the per-request
+  server factory (`req.auth` → the SDK's `authInfo`), and that server asks the Cloud with
+  that token and no other. The server holds no token of its own and has no shared-token
+  fallback. This is a static bearer, not the spec's OAuth authorization flow; the SDK
+  does no verification of it, the gate in `src/httpApp.ts` and `src/tokenCheck.ts` does.
+  See [the README](./README.md#run-the-hosted-http-transport) for the cache lifetimes and limits.
 - **stdio transport:** one local user, so the token configured in
   `ARKWARDEN_API_TOKEN` is used, as before.
 - Per-request servers share nothing but the findings cache, whose key starts with a hash of

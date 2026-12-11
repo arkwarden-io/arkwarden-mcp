@@ -277,7 +277,8 @@ describe("arkwarden_remediate — response defaults", () => {
       concernIds: ["a"],
     });
     assert.equal(result.isError, true);
-    assert.match(result.content[0]!.text, /arkwarden_remediate tool failed unexpectedly: socket hang up/);
+    assert.match(result.content[0]!.text, /arkwarden_remediate tool failed unexpectedly/);
+    assert.doesNotMatch(result.content[0]!.text, /socket hang up/);
     assert.doesNotMatch(result.content[0]!.text, /\n\s+at /);
   });
 });

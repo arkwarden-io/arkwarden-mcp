@@ -14,7 +14,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an
 | `arkwarden_verify_evidence` | none (offline) | Recompute a **Cloud** bundle's hash and check its embedded Ed25519 signature — no network. (Action bundles use a detached `.sig`; see below.) |
 | `arkwarden_verify_keyless` | none (network, stdio only) | Verify a **signed evidence bundle**, a directory written by the ArkWarden Refactor (Refactor or Import) with keyless signing on: the Sigstore message signature over `SHA256SUMS` (a DSSE attestation is refused), the signing workflow's repository (and workflow file and ref when given, matched exactly), the certificate's commit and workflow run against `manifest.json`, and every file re-hashed, with missing, extra and changed files named. No key to distribute. Reads a directory on the machine the server runs on, inside `ARKWARDEN_MCP_BUNDLE_ROOT`, so the hosted HTTP server does not offer it. |
 | `arkwarden_run_context` | org token | Is the repo Cloud-managed? Its plan + org-required compliance controls. |
-| `arkwarden_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed and re-scan-verified findings are excluded but counted, so a mostly-suppressed repo does not read as clean. |
+| `arkwarden_findings` | org token (`evidence:read`) | Open findings: severity, scanner, rule id, `file:line`, remediation state. Suppressed findings and ones the scanner now reports as passing are excluded but counted, so a mostly-suppressed repo does not read as clean. Use `limit` and `offset` to page a long list; the result says when more follow. |
 | `arkwarden_evidence_export` | org token (`evidence:read`) | Immutable, signed compliance evidence bundle for a framework. |
 | `arkwarden_crosswalk` | org token | The maintained finding→framework-control crosswalk (CE / ISO 27001 / NCSC Cloud Security Principles). |
 | `arkwarden_remediate` | org token (`remediate:write`) | **Write, off by default** (set `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1`). Dispatch a fix run for chosen findings — opens one PR per concern for review (never merges). |
@@ -52,6 +52,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `ARKWARDEN_MCP_MAX_INFLIGHT` | `64` | HTTP transport concurrent in-flight request cap (the transport is stateless, so concurrency is the only thing to bound). |
 | `ARKWARDEN_MCP_MAX_INFLIGHT_PER_CLIENT` | a quarter of the cap, at least 1 | HTTP transport: the most in-flight requests one token may hold, so a single caller cannot fill every slot. Over it, a request is refused `429`. |
 | `ARKWARDEN_MCP_MAX_INFLIGHT_PER_ADDRESS` | half the cap, at least 1 | HTTP transport: the most in-flight requests one client address may hold whatever tokens it sends (see `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS`). Over it, a request is refused `429`. |
+| `ARKWARDEN_MCP_BODY_TIMEOUT_MS` | `10000` | HTTP transport: the time a request has to send its whole body once it holds an in-flight slot. Over it, the request is answered `408` and its connection dropped, so a body trickled a byte at a time cannot hold the slot. |
 | `ARKWARDEN_MCP_MAX_TOKEN_CHECKS_PER_MINUTE` | `30` | HTTP transport: the most new tokens one network address may have put to the Cloud in a minute, so a flood of made-up tokens from one address cannot fill the Cloud-check slots. Over it, a request is refused `429` with `Retry-After`. Counted by the connection's own address unless `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` is set, so behind a proxy it is otherwise shared by every client. |
 | `ARKWARDEN_MCP_TRUSTED_PROXY_HOPS` | `0` on loopback; **required** otherwise | HTTP transport: how many reverse proxies sit in front of the server, a whole number from 0 to 10. A non-loopback bind refuses to start unless it is set, `0` included. `0` reads no forwarded header. With N > 0 the client address for the token-check limit is the Nth entry from the right of `X-Forwarded-For` (the address the closest trusted proxy saw), never the leftmost; it falls back to the connection's address when the header has fewer entries or the entry is not an IP address. Set it to `1` behind a single platform proxy such as Railway. Anything else refuses to start. |
 
@@ -163,7 +164,7 @@ npm run inspector      # open the MCP Inspector against the stdio server
 ### MCP Inspector
 
 ```bash
-npx -y @modelcontextprotocol/inspector npx -y -p @arkwarden/mcp arkwarden-mcp
+npx @modelcontextprotocol/inspector@2.18.0 npx -y -p @arkwarden/mcp arkwarden-mcp
 ```
 
 Set `ARKWARDEN_API_TOKEN` in the Inspector's environment panel, then call any tool with an `owner`/`repo`.
@@ -191,24 +192,25 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
   build or test leaves no release or tag behind.
 - Merging that PR cuts a GitHub release + git tag, which triggers two guarded jobs:
   **build** (`npm ci --ignore-scripts` and `npm run build`, with no OIDC token) uploads
-  `dist/`, then **publish** (the only job with `id-token: write`, and it installs nothing)
+  `dist/`, then **publish** (the job that publishes the package, and it installs nothing)
   downloads it and runs `npm publish --access public`.
 
 After **publish**, a **publish-registry** job lists the new version in the official [MCP registry](https://registry.modelcontextprotocol.io) as `io.github.arkwarden-io/arkwarden-mcp` (GitHub OIDC, a pinned and cosign-verified `mcp-publisher`). `server.json` is bumped by release-please with the package version, and the registry accepts a version only if its npm package carries the matching `mcpName`.
 
 Publishing uses npm **trusted publishing** (OIDC) — no `NPM_TOKEN` secret and no
-`NODE_AUTH_TOKEN`. Only the publish job holds `id-token: write`, and npm exchanges the
-GitHub OIDC id-token for a short-lived registry credential via the trusted
-publisher configured on npmjs.com, which must name this repository's
-`release-please.yml` workflow. Every published version carries SLSA build
-provenance: trusted publishing from a public repository attaches it automatically, so
-the publish command needs no `--provenance` flag. Check it with `npm audit signatures`.
+`NODE_AUTH_TOKEN`, and the workflow has no step that would use one. Two jobs hold
+`id-token: write`: **publish**, where npm exchanges the GitHub OIDC id-token for a
+short-lived registry credential via the trusted publisher configured on npmjs.com (which
+must name this repository's `release-please.yml` workflow), and **publish-registry**, which
+uses it to log in to the MCP registry. Every published version carries SLSA build
+provenance: the publish command passes `--provenance` explicitly, and the repository is
+public. Check it with `npm audit signatures`.
 
 Two trusted-publishing facts that outlive any single release:
 
 - **The first publish of a new package name is manual.** A trusted publisher is
   configured on an existing package's settings page, so the name must exist
-  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden-io` scope on npm first.
+  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden` scope on npm first.
 - **The trusted-publisher config is per package name.** Renaming the package
   needs a fresh manual first publish and a new trusted-publisher config, and the
   old name cannot be taken back cleanly: `npm unpublish` is only allowed within
