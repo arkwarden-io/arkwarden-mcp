@@ -99,6 +99,14 @@ test("an object bundle nested past the depth limit is refused, not verified on i
   assert.match(out.text, /too deep|nest/i);
 });
 
+test("a 4 MB string bundle is refused for its size", async () => {
+  const bundle = `{"schema":"arkwarden.evidence/v1","pad":[${new Array(2_000_000).fill(0).join(",")}]}`;
+  assert.ok(bundle.length > 3_900_000);
+  const out = await verify({ bundle });
+  assert.equal(out.isError, true);
+  assert.match(out.text, /more than 100000 values/);
+});
+
 test("the tool still advertises an object-or-string bundle input", async () => {
   const { client, close } = await connect();
   try {

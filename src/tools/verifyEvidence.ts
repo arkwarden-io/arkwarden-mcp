@@ -29,6 +29,7 @@ import { z } from "zod";
 import { DEFAULT_EVIDENCE_FINGERPRINTS } from "../evidence/fingerprints.js";
 import {
   type BundleProblem,
+  BundleTooLargeError,
   findBundleProblem,
   MAX_BUNDLE_NODES,
   parseStrictJson,
@@ -240,6 +241,7 @@ export function registerVerifyEvidence(server: McpServer): void {
           try {
             parsed = parseStrictJson(bundle) as Record<string, unknown>;
           } catch (error) {
+            if (error instanceof BundleTooLargeError) return fail(BUNDLE_PROBLEMS.large);
             return fail(
               error instanceof StrictJsonError
                 ? `The bundle string is not accepted: ${error.message}. A repeated or __proto__ key would verify on one value while a reader sees another.`

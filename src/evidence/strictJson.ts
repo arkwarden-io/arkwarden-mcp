@@ -11,8 +11,12 @@ const MAX_DEPTH = 100;
 
 export class StrictJsonError extends Error {}
 
+/** The text holds more than MAX_BUNDLE_NODES values; parsing stopped where the cap was reached. */
+export class BundleTooLargeError extends StrictJsonError {}
+
 export function parseStrictJson(text: string): unknown {
   let i = 0;
+  let nodes = 0;
 
   const fail = (why: string): never => {
     throw new StrictJsonError(`${why} at position ${i}`);
@@ -38,6 +42,9 @@ export function parseStrictJson(text: string): unknown {
 
   function value(depth: number): unknown {
     if (depth > MAX_DEPTH) fail("nesting too deep");
+    // Counted as findBundleProblem counts, so the string form costs no more than the object form.
+    nodes += 1;
+    if (nodes > MAX_BUNDLE_NODES) throw new BundleTooLargeError(`more than ${MAX_BUNDLE_NODES} values at position ${i}`);
     skip();
     const c = text[i];
     if (c === "{") {
