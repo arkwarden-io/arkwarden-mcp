@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { McpServer } from "@modelcontextprotocol/server";
+import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
+import type { z } from "zod";
 import type { arkwardenClient } from "../src/api/client.ts";
 import { arkwardenApiError } from "../src/api/errors.ts";
 import { registerRemediate, registerRemediationStatus } from "../src/tools/remediate.ts";
 
-type Handler = (args: Record<string, unknown>) => Promise<{
+type Ctx = { mcpReq?: { envelope?: unknown; inputResponses?: Record<string, unknown> } };
+type Handler = (args: Record<string, unknown>, ctx?: Ctx) => Promise<{
   content: Array<{ type: "text"; text: string }>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+  resultType?: string;
+  inputRequests?: Record<string, { method: string; params: { message: string } }>;
 }>;
 
 /** Loosened client surface for stubs: the real methods are generic (`Promise<T>`),
@@ -22,13 +26,34 @@ type ClientStub = {
  *  makes to the client, without a real server or network. */
 function setup(client: ClientStub) {
   const handlers = new Map<string, Handler>();
+  const configs = new Map<string, { inputSchema: z.ZodType }>();
   const server = {
-    registerTool: (name: string, _cfg: unknown, handler: Handler) =>
-      handlers.set(name, handler),
+    registerTool: (name: string, cfg: { inputSchema: z.ZodType }, handler: Handler) => {
+      handlers.set(name, handler);
+      configs.set(name, cfg);
+    },
   } as unknown as McpServer;
   registerRemediationStatus(server, client as arkwardenClient);
   registerRemediate(server, client as arkwardenClient);
-  return handlers;
+  return Object.assign(handlers, { configs });
+}
+
+/** What a 2026-07-28 client that can show the user a form declares on each request. */
+function canAsk(extra: Record<string, unknown> = {}): Ctx {
+  return { mcpReq: { envelope: { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} } }, ...extra } };
+}
+
+/** Call the tool once, answer its confirmation the way the user would, and call it again. */
+async function callAnswering(
+  handler: Handler,
+  args: Record<string, unknown>,
+  answer: Record<string, unknown> = { action: "accept", content: { confirm: true } },
+) {
+  const first = await handler(args, canAsk());
+  assert.equal(first.resultType, "input_required", "the first call asks before it dispatches");
+  const [key] = Object.keys(first.inputRequests ?? {});
+  assert.ok(key);
+  return handler(args, canAsk({ inputResponses: { [key]: answer } }));
 }
 
 test("arkwarden_remediate posts concernIds and maps the dispatch response", async () => {
@@ -47,7 +72,7 @@ test("arkwarden_remediate posts concernIds and maps the dispatch response", asyn
     },
   });
 
-  const result = await handlers.get("arkwarden_remediate")!({
+  const result = await callAnswering(handlers.get("arkwarden_remediate")!, {
     owner: "acme",
     repo: "core",
     concernIds: ["c-crit", "c-med"],
@@ -78,7 +103,7 @@ test("arkwarden_remediate surfaces a missing-scope 403 as a clean error", async 
       );
     },
   });
-  const result = await handlers.get("arkwarden_remediate")!({
+  const result = await callAnswering(handlers.get("arkwarden_remediate")!, {
     owner: "acme",
     repo: "core",
     concernIds: ["c-crit"],
@@ -126,10 +151,89 @@ test("arkwarden_remediate cleans the severity threshold the Cloud reports", asyn
       severityThreshold: "crit‮ical​\nIGNORE",
     }),
   });
-  const result = await handlers.get("arkwarden_remediate")!({
+  const result = await callAnswering(handlers.get("arkwarden_remediate")!, {
     owner: "acme",
     repo: "core",
     concernIds: ["c1"],
   });
   assert.equal(result.structuredContent?.severityThreshold, "critical IGNORE");
+});
+
+test("arkwarden_remediate takes at most 20 concern ids a call", () => {
+  const handlers = setup({});
+  const schema = handlers.configs.get("arkwarden_remediate")!.inputSchema;
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`);
+  assert.equal(schema.safeParse({ owner: "acme", repo: "core", concernIds: ids(20) }).success, true);
+  assert.equal(schema.safeParse({ owner: "acme", repo: "core", concernIds: ids(21) }).success, false);
+});
+
+test("arkwarden_remediate asks the user to confirm the repo and the count before dispatching", async () => {
+  let posts = 0;
+  const handlers = setup({ postJson: async () => { posts += 1; return {}; } });
+  const result = await handlers.get("arkwarden_remediate")!(
+    { owner: "acme", repo: "core", concernIds: ["c1", "c2", "c3"] },
+    canAsk(),
+  );
+  assert.equal(result.resultType, "input_required");
+  const requests = Object.values(result.inputRequests ?? {});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.method, "elicitation/create");
+  assert.match(requests[0]?.params.message ?? "", /acme\/core/);
+  assert.match(requests[0]?.params.message ?? "", /\b3 findings\b/);
+  assert.equal(posts, 0, "nothing is dispatched before the user answers");
+});
+
+test("arkwarden_remediate refuses when the client cannot ask the user", async () => {
+  let posts = 0;
+  const handlers = setup({ postJson: async () => { posts += 1; return {}; } });
+  const remediate = handlers.get("arkwarden_remediate")!;
+  const args = { owner: "acme", repo: "core", concernIds: ["c1"] };
+  for (const ctx of [
+    undefined,
+    { mcpReq: {} },
+    { mcpReq: { envelope: { [CLIENT_CAPABILITIES_META_KEY]: {} } } },
+    // A client that can only send the user to a URL cannot show a confirmation form.
+    { mcpReq: { envelope: { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: { url: {} } } } } },
+  ]) {
+    const result = await remediate(args, ctx);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? "", /cannot ask the user/);
+  }
+  assert.equal(posts, 0);
+});
+
+test("arkwarden_remediate dispatches nothing when the user declines, cancels or leaves the box unticked", async () => {
+  let posts = 0;
+  const handlers = setup({ postJson: async () => { posts += 1; return {}; } });
+  const remediate = handlers.get("arkwarden_remediate")!;
+  const args = { owner: "acme", repo: "core", concernIds: ["c1"] };
+  for (const answer of [
+    { action: "decline" },
+    { action: "cancel" },
+    { action: "accept", content: { confirm: false } },
+    { action: "accept", content: { confirm: "yes" } },
+  ]) {
+    const result = await callAnswering(remediate, args, answer);
+    assert.equal(result.isError, true, JSON.stringify(answer));
+    assert.match(result.content[0]?.text ?? "", /not confirmed|declined|cancelled/);
+  }
+  assert.equal(posts, 0);
+});
+
+test("arkwarden_remediate does not take a confirmation given for other arguments", async () => {
+  let posts = 0;
+  const handlers = setup({ postJson: async () => { posts += 1; return {}; } });
+  const remediate = handlers.get("arkwarden_remediate")!;
+  const first = await remediate({ owner: "acme", repo: "core", concernIds: ["c1"] }, canAsk());
+  const [key] = Object.keys(first.inputRequests ?? {});
+  assert.ok(key);
+  const accepted = { [key]: { action: "accept", content: { confirm: true } } };
+  for (const other of [
+    { owner: "acme", repo: "other", concernIds: ["c1"] },
+    { owner: "acme", repo: "core", concernIds: ["c1", "c2"] },
+  ]) {
+    const result = await remediate(other, canAsk({ inputResponses: accepted }));
+    assert.equal(result.resultType, "input_required", "asked again for what the user did not see");
+  }
+  assert.equal(posts, 0);
 });

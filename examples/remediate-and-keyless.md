@@ -10,7 +10,10 @@ with `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS=1` to turn it on (for example, add it to 
 `env` block of your `mcp.json`). It needs an org token with the **`remediate:write`** scope (human-minted
 tokens carry it; re-mint an older token if it predates the scope) and the
 ArkWarden GitHub App installed on the org. It opens **one PR per concern for a
-human to review — it never merges**.
+human to review — it never merges**. Before it dispatches, your client shows you a
+form naming the repository and the number of findings, and nothing is sent unless
+you confirm; a client without MCP elicitation support is refused. A call takes at
+most 20 concern ids.
 
 Ask your agent naturally:
 
@@ -24,7 +27,8 @@ Under the hood the agent chains three tools:
 arkwarden_findings   { "owner": "acme", "repo": "platform-core", "minSeverity": "critical" }
 //    → findings[].concernId, e.g. "trivy:AVD-AWS-0088:main.tf:12"
 
-// 2) dispatch a fix run (server re-selects remediable targets; never trusts the list)
+// 2) dispatch a fix run, once you confirm "acme/platform-core, 1 finding" in the client's form
+//    (server re-selects remediable targets; never trusts the list)
 arkwarden_remediate  { "owner": "acme", "repo": "platform-core",
                        "concernIds": ["trivy:AVD-AWS-0088:main.tf:12"] }
 //    → { "remediationId": "…", "state": "requested", "count": 1 }

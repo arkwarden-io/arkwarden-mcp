@@ -10,16 +10,27 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { McpServer } from "@modelcontextprotocol/server";
+import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
 import type { arkwardenClient } from "../src/api/client.ts";
 import { arkwardenApiError } from "../src/api/errors.ts";
 import { registerRemediate, registerRemediationStatus } from "../src/tools/remediate.ts";
 
-type Handler = (args: Record<string, unknown>) => Promise<{
+type Handler = (args: Record<string, unknown>, ctx?: unknown) => Promise<{
   content: Array<{ type: "text"; text: string }>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+  inputRequests?: Record<string, unknown>;
 }>;
+
+/** Call the dispatch tool the way a client that asked the user and got a yes does. */
+async function confirmed(handler: Handler, args: Record<string, unknown>) {
+  const envelope = { [CLIENT_CAPABILITIES_META_KEY]: { elicitation: {} } };
+  const first = await handler(args, { mcpReq: { envelope } });
+  const [key] = Object.keys(first.inputRequests ?? {});
+  assert.ok(key, "the dispatch tool asks first");
+  const inputResponses = { [key]: { action: "accept", content: { confirm: true } } };
+  return handler(args, { mcpReq: { envelope, inputResponses } });
+}
 
 type ClientStub = {
   postJson?: (options: { path: string; body: unknown }) => Promise<unknown>;
@@ -143,7 +154,7 @@ describe("arkwarden_remediation_status", () => {
 
   it("refuses a dispatch response with no remediation id", async () => {
     const { handlers } = setup({ postJson: async () => ({ unexpected: true }) });
-    const result = await handlers.get("arkwarden_remediate")!({
+    const result = await confirmed(handlers.get("arkwarden_remediate")!, {
       owner: "acme",
       repo: "core",
       concernIds: ["c-1"],
@@ -228,7 +239,7 @@ describe("arkwarden_remediate — response defaults", () => {
     const { handlers } = setup({
       postJson: async () => ({ remediationId: "rem-5", state: "requested", concernIds: ["a", "b"] }),
     });
-    const result = await handlers.get("arkwarden_remediate")!({
+    const result = await confirmed(handlers.get("arkwarden_remediate")!, {
       owner: "acme",
       repo: "core",
       concernIds: ["a", "b"],
@@ -243,7 +254,7 @@ describe("arkwarden_remediate — response defaults", () => {
     const { handlers } = setup({
       postJson: async () => ({ remediationId: "rem-6", state: "requested" }),
     });
-    const result = await handlers.get("arkwarden_remediate")!({
+    const result = await confirmed(handlers.get("arkwarden_remediate")!, {
       owner: "acme",
       repo: "core",
       concernIds: ["a"],
@@ -257,7 +268,7 @@ describe("arkwarden_remediate — response defaults", () => {
     const { handlers } = setup({
       postJson: async () => ({ remediationId: "rem-7", state: "requested", count: 1, concernIds: ["a"] }),
     });
-    const result = await handlers.get("arkwarden_remediate")!({
+    const result = await confirmed(handlers.get("arkwarden_remediate")!, {
       owner: "acme",
       repo: "core",
       concernIds: ["a"],
@@ -271,7 +282,7 @@ describe("arkwarden_remediate — response defaults", () => {
         throw new Error("socket hang up");
       },
     });
-    const result = await handlers.get("arkwarden_remediate")!({
+    const result = await confirmed(handlers.get("arkwarden_remediate")!, {
       owner: "acme",
       repo: "core",
       concernIds: ["a"],
