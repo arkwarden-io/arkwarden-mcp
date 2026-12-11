@@ -60,7 +60,7 @@ test("rejects or hashes each fixture number case as pinned", () => {
   for (const c of contract.number_cases) {
     const parsed = JSON.parse(c.json) as Record<string, unknown>;
     if (c.expect === "reject") {
-      assert.throws(() => computeContentHash(parsed), undefined, `${c.json}: ${FIX}`);
+      assert.throws(() => computeContentHash(parsed), Error, `${c.json}: ${FIX}`);
     } else {
       assert.equal(canonicalize(parsed), c.canonical, `${c.json}: ${FIX}`);
       assert.equal(computeContentHash(parsed), c.content_hash, `${c.json}: ${FIX}`);
