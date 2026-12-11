@@ -17,10 +17,18 @@ import { test } from "node:test";
 import { canonicalize, computeContentHash } from "../src/evidence/verify.ts";
 import { siblingMissing } from "./siblings.ts";
 
+interface NumberCase {
+  json: string;
+  expect: "accept" | "reject";
+  canonical?: string;
+  content_hash?: string;
+}
+
 interface ContentHashContract {
   bundle: Record<string, unknown>;
   canonical: string;
   content_hash: string;
+  number_cases: NumberCase[];
 }
 
 const ownUrl = new URL("../contracts/content-hash.json", import.meta.url);
@@ -45,6 +53,19 @@ test("canonicalises the fixture body to exactly the fixture bytes", () => {
 
 test("digests the fixture bundle to exactly the fixture content_hash", () => {
   assert.equal(computeContentHash(contract.bundle), contract.content_hash, FIX);
+});
+
+test("rejects or hashes each fixture number case as pinned", () => {
+  assert.ok(contract.number_cases.length > 0, FIX);
+  for (const c of contract.number_cases) {
+    const parsed = JSON.parse(c.json) as Record<string, unknown>;
+    if (c.expect === "reject") {
+      assert.throws(() => computeContentHash(parsed), undefined, `${c.json}: ${FIX}`);
+    } else {
+      assert.equal(canonicalize(parsed), c.canonical, `${c.json}: ${FIX}`);
+      assert.equal(computeContentHash(parsed), c.content_hash, `${c.json}: ${FIX}`);
+    }
+  }
 });
 
 test("matches the sibling repo's copy byte-for-byte", (t) => {

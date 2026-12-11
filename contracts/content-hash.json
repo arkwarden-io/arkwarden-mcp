@@ -1,5 +1,5 @@
 {
-  "note": "Cross-repo contract for the evidence bundle's content_hash. The canonicaliser is @arkwarden/core/contentHash (the Cloud SIGNER's route) and a deliberate fork in arkwarden-mcp src/evidence/verify.ts (the offline VERIFIER, which publishes publicly and cannot depend on the package). The fork is pinned here, not shared: both sides must reduce `bundle` (minus content_hash + signature) to exactly `canonical` and digest it to exactly `content_hash`. Exercises all three rules — keys sorted at every depth, undefined dropped / null kept, array order preserved — plus the serialisation details a port drifts on: keys sort by UTF-16 code unit (`B` < `Z` < `_b` < `a` < `é` < an astral key < U+FF5A, which is NOT code-point order), non-ASCII is emitted raw and hashed as UTF-8, JSON.stringify escaping (quote, backslash, control characters as \\uXXXX or their short forms, U+2028 left raw), and number formatting (1e21 → 1e+21, 1e-7 stays exponent, -0 → 0, 1.5E3 → 1500). Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
+  "note": "Cross-repo contract for the evidence bundle's content_hash. The canonicaliser is @arkwarden/core/contentHash (the Cloud SIGNER's route) and a deliberate fork in arkwarden-mcp src/evidence/verify.ts (the offline VERIFIER, which publishes publicly and cannot depend on the package). The fork is pinned here, not shared: both sides must reduce `bundle` (minus content_hash + signature) to exactly `canonical` and digest it to exactly `content_hash`. Exercises all three rules — keys sorted at every depth, undefined dropped / null kept, array order preserved — plus the serialisation details a port drifts on: keys sort by UTF-16 code unit (`B` < `Z` < `_b` < `a` < `é` < an astral key < U+FF5A, which is NOT code-point order), non-ASCII is emitted raw and hashed as UTF-8, JSON.stringify escaping (quote, backslash, control characters as \\uXXXX or their short forms, U+2028 left raw), and number formatting (1e21 → 1e+21, 1e-7 stays exponent, -0 → 0, 1.5E3 → 1500). `number_cases` holds raw JSON texts, parsed with plain JSON.parse: one whose number has no finite double (1e999 parses to Infinity) must be REJECTED, never hashed as null; an integer beyond 2^53 is ACCEPTED and hashed as the double it parses to (9007199254740993 → 9007199254740992), which is what the signer does and what JSON.parse leaves a verifier able to see. Committed in BOTH repos; each side reads its own copy and byte-compares the sibling's when checked out.",
   "bundle": {
     "schema": "arkwarden.evidence/v1",
     "zeta": [3, { "b": null, "a": "x" }],
@@ -18,5 +18,17 @@
     "signature": null
   },
   "canonical": "{\"generated_at\":\"2026-09-02T00:00:00.000Z\",\"nested\":{\"k-1\":1.5,\"k-2\":true},\"numbers\":[1e+21,1e-7,0,1500],\"ordering\":{\"B\":5,\"Z\":7,\"_b\":3,\"a\":1,\"é\":6,\"😀\":4,\"ｚ\":2},\"schema\":\"arkwarden.evidence/v1\",\"strings\":{\"backslash\":\"C:\\\\path\\\\file\",\"control\":\"\\u0001\\t\\n\\u001f\",\"line_separator\":\"a\u2028b\",\"non_ascii\":\"Grüße, 日本, 😀\",\"quote\":\"say \\\"hi\\\"\"},\"zeta\":[3,{\"a\":\"x\",\"b\":null}]}",
-  "content_hash": "sha256:d9587674f425e8a70470790c08601ba32d5857a7f6619654fa89925ca19058bb"
+  "content_hash": "sha256:d9587674f425e8a70470790c08601ba32d5857a7f6619654fa89925ca19058bb",
+  "number_cases": [
+    {
+      "json": "{\"expires\":1e999}",
+      "expect": "reject"
+    },
+    {
+      "json": "{\"n\":9007199254740993}",
+      "expect": "accept",
+      "canonical": "{\"n\":9007199254740992}",
+      "content_hash": "sha256:66c87d9cb3014e05a11baa97df62282d89d425f22ee15816577c84534e2ef1bb"
+    }
+  ]
 }
