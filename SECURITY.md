@@ -14,12 +14,27 @@ or email <security@arkwarden.io>. Please say that the report concerns
 
 ## What to expect
 
-Acknowledgement within 3 working days, triage within 10 working days, a
-coordinated disclosure timeline agreed with you, and severity-keyed remediation
-targets. The full policy — including the **safe-harbour terms for good-faith
-research** — is the ArkWarden Refactor's
-[`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md),
-which governs this package too.
+- **Acknowledgement** within 3 working days.
+- **Triage and initial assessment** within 10 working days of the report.
+- **Coordinated disclosure**: a fix in a new release and a GitHub security advisory, with a CVE where one
+  applies, on a timeline agreed with you. Reporters are credited unless they ask not to be.
+
+Once triaged, we aim to ship a fix within:
+
+| Severity | Target |
+| --- | --- |
+| Critical: actively exploited, or exploitable without authentication | 7 days |
+| High | 30 days |
+| Medium | 90 days |
+| Low | the next scheduled release |
+
+These are targets from triage, not guarantees; if we are going to miss one, we tell you rather than let the
+date pass quietly.
+
+How a security fix is released without waiting for the normal cadence is in
+[EMERGENCY-RELEASE.md](EMERGENCY-RELEASE.md).
+
+The full policy, including the safe-harbour terms for good-faith research, is ArkWarden Refactor's [`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md), which governs this package too.
 
 ## Scope
 
