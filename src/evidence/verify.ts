@@ -88,8 +88,16 @@ export function normalizeFingerprint(value: string): string {
   return value.toLowerCase().replace(/[^0-9a-f]/g, "");
 }
 
+/** A value the canonical form cannot represent, so the bundle has no honest digest. */
+export class CanonicalizeError extends Error {}
+
 /** Stable, key-sorted serialization — must match the Cloud signer exactly. */
 export function canonicalize(value: unknown): string {
+  // JSON.stringify writes NaN and ±Infinity as null, so an edit from `"expires":null` to
+  // `"expires":1e999` (which a JSON decoder reads as Infinity) would keep the digest, and the
+  // signature over it, while changing what a reader of the JSON sees.
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw new CanonicalizeError("a non-finite number (NaN, Infinity) has no JSON form to hash");
   if (value === null || typeof value !== "object")
     return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;

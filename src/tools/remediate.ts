@@ -12,14 +12,25 @@
  * Requires an org token carrying the `remediate:write` scope (human-minted org
  * tokens have it; machine/CI tokens deliberately don't). Re-mint the token from
  * Dashboard → Settings → Tokens if the server reports the scope is missing.
+ *
+ * Before anything is dispatched the USER confirms the repository and the number of
+ * findings through MCP elicitation, because the arguments come from a model that may be
+ * reading injected finding text. A client that cannot show the user a form is refused.
  */
 
-import type { McpServer } from "@modelcontextprotocol/server";
+import { createHash } from "node:crypto";
+import {
+  acceptedContent,
+  CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  inputResponse,
+  type McpServer,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanText, MAX_IDENTIFIER_CHARS } from "../sanitize.js";
-import { guard, ok, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
+import { fail, guard, ok, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
 
 interface DispatchResponse {
   remediationId: string;
@@ -58,9 +69,9 @@ const dispatchInput = {
   concernIds: z
     .array(z.string().min(1))
     .min(1)
-    .max(100)
+    .max(20)
     .describe(
-      "The concern ids to remediate — the `concernId` field from arkwarden_findings. Each becomes one focused fix PR. Server-side, only OPEN (failing, non-suppressed) findings with no run already in flight are actually dispatched.",
+      "The concern ids to remediate (at most 20) — the `concernId` field from arkwarden_findings. Each becomes one focused fix PR. Server-side, only OPEN (failing, non-suppressed) findings with no run already in flight are actually dispatched.",
     ),
 } as const;
 
@@ -108,6 +119,34 @@ function cleanList(value: unknown): string[] {
     : [];
 }
 
+/** The form the user answers before a dispatch: one box to tick. */
+const confirmationSchema = z.object({
+  confirm: z.boolean().describe("Yes, open these fix PRs"),
+});
+
+/**
+ * Can the client show the user a form? Form mode is what an `elicitation` capability with
+ * neither mode named means; one that names only `url` cannot show a form.
+ */
+function canAskUser(envelope: unknown): boolean {
+  const capabilities = (envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY];
+  const elicitation = (capabilities as { elicitation?: unknown } | undefined)?.elicitation;
+  if (typeof elicitation !== "object" || elicitation === null) return false;
+  const modes = elicitation as { form?: unknown; url?: unknown };
+  return modes.form !== undefined || modes.url === undefined;
+}
+
+/**
+ * The key the confirmation is asked and answered under, derived from exactly what would be
+ * dispatched: an answer the user gave for one repo or set of findings is never taken for another.
+ */
+function confirmationKey(owner: string, repo: string, concernIds: string[]): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([owner, repo, [...concernIds].sort()]))
+    .digest("hex");
+  return `confirm_${digest.slice(0, 32)}`;
+}
+
 /**
  * The write half. Registered only when write tools are enabled
  * (`ARKWARDEN_MCP_ENABLE_WRITE_TOOLS`); see `registerAllTools`.
@@ -125,7 +164,9 @@ export function registerRemediate(
         "the dashboard Remediate button. Pass the concern ids from arkwarden_findings; ArkWarden opens ONE " +
         "fix PR per concern for a human to review (it NEVER merges). Then poll arkwarden_remediation_status " +
         "with the returned id. Requires an org token with the remediate:write scope and the ArkWarden " +
-        "GitHub App installed on the org. Private repos need a paid plan.",
+        "GitHub App installed on the org. Private repos need a paid plan. At most 20 concern ids a call. " +
+        "Before dispatching, the server asks the USER to confirm the repository and the number of findings " +
+        "through MCP elicitation; it refuses when the client cannot ask, and dispatches nothing unless the user confirms.",
       inputSchema: z.object(dispatchInput),
       outputSchema: z.object(dispatchOutput),
       // A genuine mutation (triggers CI + opens a PR): not read-only.
@@ -135,7 +176,40 @@ export function registerRemediate(
         openWorldHint: true,
       },
     },
-    guard("arkwarden_remediate", async ({ owner, repo, concernIds }) => {
+    guard("arkwarden_remediate", async ({ owner, repo, concernIds }, ctx) => {
+      const key = confirmationKey(owner, repo, concernIds);
+      const responses = ctx?.mcpReq?.inputResponses;
+      const answer = inputResponse(responses, key);
+      if (answer.kind === "missing") {
+        if (!canAskUser(ctx?.mcpReq?.envelope)) {
+          return fail(
+            "arkwarden_remediate dispatches only after the user confirms it, and this MCP client cannot ask the user " +
+              "(it does not declare form elicitation). Nothing was dispatched: use a client that supports elicitation, " +
+              "or the Remediate button in the ArkWarden dashboard.",
+          );
+        }
+        const n = concernIds.length;
+        return inputRequired({
+          inputRequests: {
+            [key]: inputRequired.elicit({
+              mode: "form",
+              message:
+                `Dispatch an ArkWarden remediation run on ${owner}/${repo} for ${n} finding${n === 1 ? "" : "s"}? ` +
+                "ArkWarden opens one fix PR per finding for review; nothing is merged.",
+              requestedSchema: confirmationSchema,
+            }),
+          },
+        });
+      }
+      if (answer.kind !== "elicit" || answer.action !== "accept") {
+        const how =
+          answer.kind !== "elicit" ? "gave no answer to" : answer.action === "decline" ? "declined" : "cancelled";
+        return fail(`The user ${how} the remediation run on ${owner}/${repo}. Nothing was dispatched.`);
+      }
+      if (acceptedContent(responses, key, confirmationSchema)?.confirm !== true) {
+        return fail(`The remediation run on ${owner}/${repo} was not confirmed. Nothing was dispatched.`);
+      }
+
       const raw = await client.postJson<unknown>({
         path: `/api/repo/${encodeSegment(owner)}/${encodeSegment(repo)}/remediations`,
         owner,

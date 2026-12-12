@@ -116,6 +116,17 @@ test("canonicalize sorts keys and drops undefined", () => {
   assert.equal(canonicalize(null), "null");
 });
 
+test("canonicalize refuses a non-finite number instead of writing it as null", () => {
+  for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+    assert.throws(() => canonicalize({ expires: value }), /non-finite/);
+    assert.throws(() => canonicalize([value]), /non-finite/);
+  }
+  // 1e999 is what a JSON decoder turns into Infinity: it must not hash like the null it replaced.
+  const edited = JSON.parse('{"schema":"arkwarden.evidence/v1","expires":1e999}');
+  assert.equal(edited.expires, Number.POSITIVE_INFINITY);
+  assert.throws(() => computeContentHash(edited), /non-finite/);
+});
+
 test("computeContentHash ignores content_hash and signature fields", () => {
   const bundle = buildSignedBundle();
   const recomputed = computeContentHash(bundle);

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findBundleProblem, MAX_BUNDLE_NODES, parseStrictJson, StrictJsonError } from "../src/evidence/strictJson.ts";
+import {
+  BundleTooLargeError,
+  findBundleProblem,
+  MAX_BUNDLE_NODES,
+  parseStrictJson,
+  StrictJsonError,
+} from "../src/evidence/strictJson.ts";
 
 test("parses what JSON.parse parses, to the same value", () => {
   const samples = [
@@ -54,4 +60,23 @@ test("findBundleProblem bounds the number of values it will let through", () => 
   assert.equal(findBundleProblem(new Array(MAX_BUNDLE_NODES - 1).fill(0)), null);
   assert.equal(findBundleProblem(new Array(MAX_BUNDLE_NODES).fill(0)), "large");
   assert.equal(findBundleProblem({ a: new Array(MAX_BUNDLE_NODES).fill({}) }), "large");
+});
+
+test("parseStrictJson bounds the number of values as findBundleProblem does, and stops there", () => {
+  const atCap = `[${new Array(MAX_BUNDLE_NODES - 1).fill(0).join(",")}]`;
+  assert.equal((parseStrictJson(atCap) as unknown[]).length, MAX_BUNDLE_NODES - 1);
+  const over = `[${new Array(MAX_BUNDLE_NODES).fill(0).join(",")}]`;
+  assert.throws(() => parseStrictJson(over), BundleTooLargeError);
+  // A 4 MB text is refused where the cap is reached, not after reading all of it.
+  const huge = `[${new Array(2_000_000).fill(0).join(",")}]`;
+  assert.ok(huge.length >= 3_999_999);
+  assert.throws(
+    () => parseStrictJson(huge),
+    (error: unknown) => {
+      assert.ok(error instanceof BundleTooLargeError);
+      const at = Number(/position (\d+)/.exec(error.message)?.[1]);
+      assert.ok(at > 0 && at < huge.length / 4, `stopped at ${at}`);
+      return true;
+    },
+  );
 });

@@ -25,6 +25,8 @@
  *     doesn't need cross-origin browser access. Off loopback the list is required.
  *   - New tokens are rate-limited per network address, so a flood of made-up ones
  *     from one address cannot crowd out other callers' real tokens.
+ *   - With no trusted proxy, one address may hold only an eighth of the open sockets,
+ *     so a host trickling headers cannot take every connection.
  *   - In-flight requests are capped so a flood can't exhaust memory, and one token
  *     may hold only a share of the slots. A request that holds a slot must send its
  *     whole body within ARKWARDEN_MCP_BODY_TIMEOUT_MS (10 s), or it is cut off.
@@ -41,6 +43,7 @@ import {
 } from "./httpSecurity.js";
 import { logger } from "./logger.js";
 import { shutdownGracefully } from "./shutdown.js";
+import { limitSocketsPerAddress } from "./socketLimit.js";
 
 const config = bootOrExit("invalid configuration", () => loadConfig());
 const PORT = parsePositiveInt(process.env.PORT, 3010, "PORT");
@@ -116,6 +119,12 @@ const TRUSTED_PROXY_HOPS = bootOrExit("invalid HTTP transport configuration", ()
   parseTrustedProxyHops(process.env.ARKWARDEN_MCP_TRUSTED_PROXY_HOPS),
 );
 
+// Every open socket counts against this, authenticated or not.
+const MAX_CONNECTIONS = Math.max(256, MAX_INFLIGHT * 8);
+// One address's share of those sockets, applied only when no proxy is trusted: behind one,
+// every socket is the proxy's and a cap would throttle all callers together.
+const MAX_SOCKETS_PER_ADDRESS = TRUSTED_PROXY_HOPS === 0 ? Math.ceil(MAX_CONNECTIONS / 8) : null;
+
 const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
   createHttpApp({
     config,
@@ -151,15 +160,18 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     bodyTimeoutMs: BODY_TIMEOUT_MS,
     maxTokenChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
+    maxSocketsPerAddress: MAX_SOCKETS_PER_ADDRESS ?? "off (behind a trusted proxy)",
   });
 });
 
 // Bound what a connection may cost before it has authenticated: a header read and
 // a whole request each get a deadline (Node's defaults allow five minutes), and the
-// socket count is limited so stalled connections cannot pile up past the in-flight cap.
+// socket count is limited so stalled connections cannot pile up past the in-flight cap, nor
+// one address hold all of them.
 httpServer.headersTimeout = 15_000;
 httpServer.requestTimeout = 60_000;
-httpServer.maxConnections = Math.max(256, MAX_INFLIGHT * 8);
+httpServer.maxConnections = MAX_CONNECTIONS;
+if (MAX_SOCKETS_PER_ADDRESS !== null) limitSocketsPerAddress(httpServer, MAX_SOCKETS_PER_ADDRESS);
 
 function shutdown(signal: string): void {
   shutdownGracefully({ server: httpServer, release: close, signal });

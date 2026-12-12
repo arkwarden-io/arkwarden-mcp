@@ -99,6 +99,30 @@ test("an object bundle nested past the depth limit is refused, not verified on i
   assert.match(out.text, /too deep|nest/i);
 });
 
+test("a signed bundle edited from null to 1e999 is refused, in both forms", async () => {
+  const body = { schema: "arkwarden.evidence/v1", org: "acme", expires: null };
+  const contentHash = `sha256:${createHash("sha256").update(canonicalize(body)).digest("hex")}`;
+  const text = JSON.stringify({ ...body, content_hash: contentHash }).replace(
+    '"expires":null',
+    '"expires":1e999',
+  );
+  assert.match(text, /1e999/);
+  for (const bundle of [text, JSON.parse(text)]) {
+    const out = await verify({ bundle });
+    assert.equal(out.isError, true, typeof bundle);
+    assert.match(out.text, /non-finite/);
+    assert.notEqual(out.structured.integrityVerified, true);
+  }
+});
+
+test("a 4 MB string bundle is refused for its size", async () => {
+  const bundle = `{"schema":"arkwarden.evidence/v1","pad":[${new Array(2_000_000).fill(0).join(",")}]}`;
+  assert.ok(bundle.length > 3_900_000);
+  const out = await verify({ bundle });
+  assert.equal(out.isError, true);
+  assert.match(out.text, /more than 100000 values/);
+});
+
 test("the tool still advertises an object-or-string bundle input", async () => {
   const { client, close } = await connect();
   try {

@@ -4,6 +4,7 @@
  * transport crash).
  */
 
+import type { InputRequiredResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { arkwardenApiError } from "../api/errors.js";
 import { logger } from "../logger.js";
@@ -46,6 +47,17 @@ export interface ToolResult {
   [key: string]: unknown;
 }
 
+/** The parts of the SDK's per-request context a tool handler reads. */
+export interface ToolContext {
+  mcpReq?: {
+    signal?: AbortSignal;
+    /** The request's reserved `_meta` keys, the client's declared capabilities among them. */
+    envelope?: unknown;
+    /** The client's answers to the input this tool asked for on an earlier round. */
+    inputResponses?: Record<string, unknown>;
+  };
+}
+
 /**
  * Parse a Cloud response with a local schema. A body of the wrong shape (a proxy,
  * a mis-set ARKWARDEN_API_URL, an API change) must surface as an error: every
@@ -86,12 +98,13 @@ export function fail(message: string): ToolResult {
  * runtime's own message text, to the client).
  *
  * The request's abort signal (the SDK passes it as `ctx.mcpReq.signal`) is made current for
- * the handler, so a Cloud call it starts stops when the caller cancels or disconnects.
+ * the handler, so a Cloud call it starts stops when the caller cancels or disconnects. The
+ * context itself is handed on, for a handler that asks the user for input first.
  */
-export function guard<Args>(
+export function guard<Args, R extends ToolResult | InputRequiredResult = ToolResult>(
   toolName: string,
-  handler: (args: Args) => Promise<ToolResult>,
-): (args: Args, ctx?: { mcpReq?: { signal?: AbortSignal } }) => Promise<ToolResult> {
+  handler: (args: Args, ctx?: ToolContext) => Promise<R>,
+): (args: Args, ctx?: ToolContext) => Promise<R | ToolResult> {
   return async (args: Args, ctx) => {
     const started = Date.now();
     // One info line per call (tool, repo, outcome, duration), so a remediation
@@ -109,8 +122,8 @@ export function guard<Args>(
       });
     };
     try {
-      const result = await withCallerSignal(ctx?.mcpReq?.signal, () => handler(args));
-      done(result.isError ? "error" : "ok");
+      const result = await withCallerSignal(ctx?.mcpReq?.signal, () => handler(args, ctx));
+      done("resultType" in result && result.resultType === "input_required" ? "input required" : result.isError ? "error" : "ok");
       return result;
     } catch (error) {
       if (error instanceof arkwardenApiError) {

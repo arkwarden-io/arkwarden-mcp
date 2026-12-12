@@ -1405,3 +1405,97 @@ describe("a slot is never held by a caller that is gone", () => {
     assert.ok(other.status !== 429 && other.status !== 503, "a different /64 has its own budget");
   });
 });
+
+/** A stand-in Cloud that vouches for every token and records each remediation dispatch. */
+async function startRemediationCloud(): Promise<{ url: string; dispatches: unknown[] }> {
+  const dispatches: unknown[] = [];
+  const server = createHttpServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/api/v1/whoami") {
+      res.end(JSON.stringify({ org_id: "org-1", scopes: ["read", "remediate:write"], kind: "org_token" }));
+      return;
+    }
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      dispatches.push(JSON.parse(body));
+      res.end(JSON.stringify({ remediationId: "rem-1", state: "requested", concernIds: ["c1"], count: 1 }));
+    });
+  });
+  const port = await new Promise<number>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
+  });
+  running.push({
+    url: `http://127.0.0.1:${port}`,
+    port,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  });
+  return { url: `http://127.0.0.1:${port}`, dispatches };
+}
+
+describe("the write tool asks the user first", () => {
+  const args = { owner: "acme", repo: "core", concernIds: ["c1", "c2"] };
+
+  it("dispatches after the user confirms through the client's form", async () => {
+    const cloud = await startRemediationCloud();
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, enableWriteTools: true } });
+    const client = new Client(
+      { name: "httpApp-test", version: "0.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities: { elicitation: {} } },
+    );
+    const asked: string[] = [];
+    client.setRequestHandler("elicitation/create", async (request) => {
+      asked.push(request.params.message);
+      return { action: "accept", content: { confirm: true } };
+    });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: bearer(TOKEN_A) } }),
+    );
+    try {
+      const result = await client.callTool({ name: "arkwarden_remediate", arguments: args });
+      assert.equal(result.isError, undefined);
+      assert.equal(asked.length, 1);
+      assert.match(asked[0] ?? "", /acme\/core for 2 findings/);
+      assert.deepEqual(cloud.dispatches, [{ concernIds: ["c1", "c2"] }]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("dispatches nothing when the user declines", async () => {
+    const cloud = await startRemediationCloud();
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, enableWriteTools: true } });
+    const client = new Client(
+      { name: "httpApp-test", version: "0.0.0" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities: { elicitation: {} } },
+    );
+    client.setRequestHandler("elicitation/create", async () => ({ action: "decline" }));
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: bearer(TOKEN_A) } }),
+    );
+    try {
+      const result = await client.callTool({ name: "arkwarden_remediate", arguments: args });
+      assert.equal(result.isError, true);
+      assert.match((result.content as Array<{ text: string }>)[0]?.text ?? "", /declined/);
+      assert.deepEqual(cloud.dispatches, []);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses a client that cannot ask the user, and dispatches nothing", async () => {
+    const cloud = await startRemediationCloud();
+    const { url } = await start({ config: { ...config, apiUrl: cloud.url, enableWriteTools: true } });
+    const client = await connect(url);
+    try {
+      const result = await client.callTool({ name: "arkwarden_remediate", arguments: args });
+      assert.equal(result.isError, true);
+      assert.match((result.content as Array<{ text: string }>)[0]?.text ?? "", /cannot ask the user/);
+      assert.deepEqual(cloud.dispatches, []);
+    } finally {
+      await client.close();
+    }
+  });
+});
