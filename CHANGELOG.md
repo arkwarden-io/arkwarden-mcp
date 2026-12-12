@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.4...v0.2.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tools:** confirm remediation dispatches with the user, cap string bundles and refuse non-finite numbers ([#28](https://github.com/arkwarden-io/arkwarden-mcp/issues/28))
+
+### Bug Fixes
+
+* **tools:** confirm remediation dispatches with the user, cap string bundles and refuse non-finite numbers ([#28](https://github.com/arkwarden-io/arkwarden-mcp/issues/28)) ([234e9a4](https://github.com/arkwarden-io/arkwarden-mcp/commit/234e9a41a01941ae57e15e9dc39c655ae7d973b62ffdc4b53f1db2a007568fe3))
+* verify object bundles without dropping __proto__, bound verification and request bodies, page findings, and release on shipped dependency bumps ([#23](https://github.com/arkwarden-io/arkwarden-mcp/issues/23)) ([0a3bf33](https://github.com/arkwarden-io/arkwarden-mcp/commit/0a3bf33b51d024e8b90c596054edd31f1a5fff4a532e513476f1ba4001040313))
+
 ## [0.1.4](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.3...v0.1.4) (2026-12-07)
 
 

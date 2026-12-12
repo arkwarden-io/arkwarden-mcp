@@ -6,4 +6,4 @@
  * constant below is what it rewrites.
  */
 export const SERVER_NAME = "arkwarden-mcp";
-export const SERVER_VERSION = "0.1.4"; // x-release-please-version
+export const SERVER_VERSION = "0.2.0"; // x-release-please-version
