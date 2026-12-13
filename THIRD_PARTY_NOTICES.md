@@ -22,7 +22,7 @@ Do not edit it by hand.
 | @sigstore/bundle | 5.0.1 | Apache-2.0 |
 | @sigstore/core | 4.0.2 | Apache-2.0 |
 | @sigstore/protobuf-specs | 0.5.2 | Apache-2.0 |
-| @sigstore/tuf | 5.0.1 | Apache-2.0 |
+| @sigstore/tuf | 5.0.2 | Apache-2.0 |
 | @sigstore/verify | 4.1.4 | Apache-2.0 |
 | @tufjs/canonical-json | 2.0.0 | MIT |
 | @tufjs/models | 5.0.3 | MIT |
@@ -1784,7 +1784,7 @@ Apache License
 
 ---
 
-## @sigstore/tuf 5.0.1
+## @sigstore/tuf 5.0.2
 
 Licence: Apache-2.0
 Source: https://github.com/sigstore/sigstore-js
