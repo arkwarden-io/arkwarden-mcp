@@ -1,6 +1,6 @@
 {
   "name": "@arkwarden/mcp",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "mcpName": "io.github.arkwarden-io/arkwarden-mcp",
   "description": "Model Context Protocol server for ArkWarden Cloud — read a repo's Terraform findings, health score, compliance evidence and crosswalk from Claude Code, Cursor or Windsurf.",
   "keywords": [
