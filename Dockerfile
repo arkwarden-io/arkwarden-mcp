@@ -27,6 +27,8 @@ EXPOSE 3010
 #   ARKWARDEN_MCP_BIND_ADDRESS=0.0.0.0
 #   ARKWARDEN_MCP_ALLOWED_ORIGINS=<comma-separated browser origins>
 #   ARKWARDEN_MCP_TRUSTED_PROXY_HOPS=<reverse proxies in front, 1 on a platform proxy>
+#     Never 0 behind a proxy: every client then shares the proxy's address, and the whole service is
+#     capped at an eighth of its open sockets (64 with the default in-flight cap).
 # The entrypoint refuses to boot if exposed (non-loopback) without an origin
 # allow-list or the proxy count. The server holds no token: each client sends its own arkwarden
 # token as the bearer on /mcp, and that token is what the Cloud is asked with.
