@@ -1,6 +1,6 @@
 # @arkwarden/mcp
 
-> **The old `infraweaver-mcp` npm package is being deprecated in favour of `@arkwarden/mcp`.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
+> **`@arkwarden/mcp` replaces the old `infraweaver-mcp` package, which is no longer on npm.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [ArkWarden Cloud](https://arkwarden.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
