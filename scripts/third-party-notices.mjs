@@ -180,7 +180,7 @@ function render(packages) {
   const out = [
     "# Third-party notices",
     "",
-    "ArkWarden MCP is licensed under the AGPL-3.0-or-later (see `LICENSE`). The npm",
+    "ArkWarden MCP is licensed under the AGPL-3.0-only (see `LICENSE`). The npm",
     "package and the Docker image run with the third-party packages below as production",
     "dependencies. Their licence texts and copyright notices are reproduced here, as",
     "those licences require.",

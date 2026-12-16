@@ -242,8 +242,8 @@ DCO sign-off does not grant that right.
 
 Copyright © 2026 Gabriel Ignat.
 
-Licensed under the **GNU Affero General Public License v3.0 or later**
-(`AGPL-3.0-or-later`). This is network-copyleft: if you run a modified version of
+Licensed under the **GNU Affero General Public License v3.0 only**
+(`AGPL-3.0-only`). This is network-copyleft: if you run a modified version of
 this server as a network service, you must offer its source to that service's
 users. See [LICENSE](./LICENSE) for the full text.
 

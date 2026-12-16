@@ -6,7 +6,7 @@ By participating in this project you agree to abide by the
 ## Contributor License Agreement (required)
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md).
-The server is **AGPL-3.0-or-later today, with a commercial licence available** —
+The server is **AGPL-3.0-only today, with a commercial licence available** —
 that model only holds if the Project Owner can relicense every contribution, which
 is exactly the right the CLA grants. A plain DCO sign-off is _not_ sufficient: it
 attests you had the right to submit, but does not grant the relicensing rights.

@@ -20,7 +20,7 @@
     "type": "git",
     "url": "git+https://github.com/arkwarden-io/arkwarden-mcp.git"
   },
-  "license": "AGPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
   "author": "Gabriel Ignat",
   "type": "module",
   "engines": {
