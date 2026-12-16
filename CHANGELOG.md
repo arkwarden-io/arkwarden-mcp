@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.0...v0.2.1) (2026-12-16)
+
+
+### Documentation
+
+* say the old infraweaver-mcp package is no longer on npm ([#34](https://github.com/arkwarden-io/arkwarden-mcp/issues/34)) ([88a6260](https://github.com/arkwarden-io/arkwarden-mcp/commit/88a62606991c006cd6b912bf3280538622e57b2f07a68a6248c0851fa34aaa4a))
+* say to set the trusted proxy count behind a proxy, and that the package needs a 2026-07-28 client ([#32](https://github.com/arkwarden-io/arkwarden-mcp/issues/32)) ([b2ec264](https://github.com/arkwarden-io/arkwarden-mcp/commit/b2ec264a4aebb5a8d7b495850e9d2ba8c45d1ae09715ec9a0cec050270bfcf8d))
+* spell ArkWarden with a capital W in the example environment file ([#35](https://github.com/arkwarden-io/arkwarden-mcp/issues/35)) ([3115d3f](https://github.com/arkwarden-io/arkwarden-mcp/commit/3115d3f2a573c56d5b34c37882fa18ec390678faad164cd51b3bd58f3dc40363))
+
 ## [0.2.0](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.1.4...v0.2.0) (2026-12-13)
 
 
