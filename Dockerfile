@@ -3,7 +3,9 @@
 #
 # The base is pinned by digest, on the major CI tests (24), so a rebuild cannot pick up a
 # different image under the same tag. Dependabot's docker ecosystem proposes the new digest.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+# It is the Docker official image, pulled from AWS's mirror of it (same digests) because
+# Docker Hub's token service has refused GitHub runners' anonymous pulls mid-release.
+FROM public.ecr.aws/docker/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
 WORKDIR /app
 COPY package.json npm-shrinkwrap.json ./
 RUN npm ci --ignore-scripts
@@ -11,7 +13,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
+FROM public.ecr.aws/docker/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json npm-shrinkwrap.json ./
