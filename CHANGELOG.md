@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.1...v0.2.2) (2026-12-21)
+
+
+### Documentation
+
+* point the package homepage and registry website at the MCP docs page ([#43](https://github.com/arkwarden-io/arkwarden-mcp/issues/43)) ([d810e84](https://github.com/arkwarden-io/arkwarden-mcp/commit/d810e8492f4608f76fd3573af3eab9c4cea0470efae7e917f9e2401d04d45182))
+
 ## [0.2.1](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.0...v0.2.1) (2026-12-16)
 
 
