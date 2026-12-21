@@ -7,7 +7,7 @@
     "url": "https://github.com/arkwarden-io/arkwarden-mcp",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/arkwarden-io/arkwarden-mcp#readme",
+  "websiteUrl": "https://arkwarden.io/docs/mcp-cloud",
   "version": "0.2.1",
   "packages": [
     {
