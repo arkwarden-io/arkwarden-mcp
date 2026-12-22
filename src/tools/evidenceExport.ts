@@ -143,15 +143,18 @@ export function registerEvidenceExport(
       }.`;
 
       // No controls also describes a repository nothing has scanned, so say which it is.
-      const neverScanned =
+      const scanStatusIs = (status: string) =>
         Array.isArray(bundle.scans) &&
-        bundle.scans.some((scan) => (scan as { status?: unknown } | null)?.status === "never_reported")
+        bundle.scans.some((scan) => (scan as { status?: unknown } | null)?.status === status);
+      const notScanned = scanStatusIs("not_kept")
+        ? " A scan of this repository reported, but ArkWarden Cloud DID NOT KEEP its findings (usually the plan's limit on private repositories), so the bundle evidences nothing: its state is unknown, not compliant."
+        : scanStatusIs("never_reported")
           ? " This repository has NEVER BEEN SCANNED, so the bundle evidences nothing: its state is unknown, not compliant."
           : "";
       const altered = deep.changed
         ? " Hidden or control characters were removed from the bundle (or text cut), so its signature will not verify; treat it as suspect."
         : "";
-      return ok(`${text}${neverScanned}${altered} ${UNTRUSTED_NOTE}`, structured);
+      return ok(`${text}${notScanned}${altered} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }

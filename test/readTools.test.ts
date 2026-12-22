@@ -427,6 +427,8 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
       return (await handlers.get("arkwarden_evidence_export")!({ owner: "acme", repo: "core" })).content[0]!.text;
     };
     assert.match(await ask("never_reported"), /NEVER BEEN SCANNED/);
+    assert.match(await ask("not_kept"), /DID NOT KEEP.*unknown, not compliant/);
+    assert.doesNotMatch(await ask("not_kept"), /NEVER BEEN SCANNED/);
     assert.doesNotMatch(await ask("scanned"), /NEVER BEEN SCANNED/);
   });
 
