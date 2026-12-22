@@ -16,7 +16,7 @@ import { z } from "zod";
 import { BundleDirectoryError } from "../evidence/bundleDir.js";
 import { KeylessUnavailableError } from "../evidence/keylessVerify.js";
 import { type BundleDeps, type BundleVerification, verifyEvidenceBundle } from "../evidence/verifyBundle.js";
-import { fail, guard, ok } from "./shared.js";
+import { fail, guard, ok, outputSchemaOf } from "./shared.js";
 
 /** One line saying what was proven, and of whom. */
 function bundleVerdict(result: BundleVerification): string {
@@ -148,7 +148,7 @@ export function registerVerifyKeyless(
         "network (Sigstore TUF trust root) and falls back to the shipped root. For the Ed25519 tier use " +
         "arkwarden_verify_evidence.",
       inputSchema: z.strictObject(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_verify_keyless", async ({ directory, repository, workflow, ref }) => {

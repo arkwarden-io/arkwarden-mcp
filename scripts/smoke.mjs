@@ -32,6 +32,10 @@ console.log(
 );
 if (tools.length !== 8)
   throw new Error(`expected 8 tools, got ${tools.length}`);
+// A client may give the model only the structured content, so every tool repeats its words there.
+const wordless = tools.filter((t) => !t.outputSchema?.required?.includes("message"));
+if (wordless.length > 0)
+  throw new Error(`no message in the output of ${wordless.map((t) => t.name).join(", ")}`);
 if (tools.some((t) => t.name === "arkwarden_remediate"))
   throw new Error("the write tool must not be listed by default");
 

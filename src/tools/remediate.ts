@@ -30,7 +30,7 @@ import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanText, MAX_IDENTIFIER_CHARS } from "../sanitize.js";
-import { fail, guard, ok, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
+import { fail, guard, ok, outputSchemaOf, parseCloudResponse, remediationIdSchema, repoInputShape } from "./shared.js";
 
 interface DispatchResponse {
   remediationId: string;
@@ -168,7 +168,7 @@ export function registerRemediate(
         "Before dispatching, the server asks the USER to confirm the repository and the number of findings " +
         "through MCP elicitation; it refuses when the client cannot ask, and dispatches nothing unless the user confirms.",
       inputSchema: z.object(dispatchInput),
-      outputSchema: z.object(dispatchOutput),
+      outputSchema: outputSchemaOf(dispatchOutput),
       // A genuine mutation (triggers CI + opens a PR): not read-only.
       annotations: {
         readOnlyHint: false,
@@ -256,7 +256,7 @@ export function registerRemediationStatus(
         "a fix PR is opened, and a `terminal` flag telling you when to stop polling. Requires the " +
         "remediate:write scope.",
       inputSchema: z.object(statusInput),
-      outputSchema: z.object(statusOutput),
+      outputSchema: outputSchemaOf(statusOutput),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard(

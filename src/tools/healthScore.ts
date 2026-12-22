@@ -13,7 +13,7 @@ import { encodeSegment } from "../api/client.js";
 import { arkwardenApiError } from "../api/errors.js";
 import { parseHealthBadge } from "../evidence/badge.js";
 import { cleanText, MAX_IDENTIFIER_CHARS } from "../sanitize.js";
-import { guard, ok, repoInputShape } from "./shared.js";
+import { guard, ok, outputSchemaOf, repoInputShape } from "./shared.js";
 
 const outputShape = {
   owner: z.string(),
@@ -40,7 +40,7 @@ export function registerHealthScore(
         "required. Great for a quick, unauthenticated read of any public repo's Terraform posture. " +
         "Private repositories always report 'no public report' — the badge never leaks private data.",
       inputSchema: z.object(repoInputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_health_score", async ({ owner, repo }) => {

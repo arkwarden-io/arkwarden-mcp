@@ -20,7 +20,7 @@ import {
   TRUNCATED_NOTE,
   UNTRUSTED_NOTE,
 } from "../sanitize.js";
-import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
+import { guard, ok, outputSchemaOf, parseCloudResponse, repoInputShape } from "./shared.js";
 
 /**
  * What this tool reads from the Cloud's run-context body. Anything else (a `null`, an array,
@@ -39,10 +39,14 @@ const outputShape = {
   repo: z.string(),
   managed: z
     .boolean()
-    .describe("true when the repo is Cloud-managed (not plain OSS)."),
+    .describe(
+      "true when the Cloud marks the repo as managed. false does NOT mean it is not connected or has no scans: connected repositories can be false too.",
+    ),
   plan: z
     .string()
-    .describe("The org's billing plan (e.g. none, payg, team, enterprise)."),
+    .describe(
+      "The org's managed-models plan (e.g. none, payg). Not its ArkWarden subscription tier: none is also what a paying org can have.",
+    ),
   requiredControls: z
     .array(z.string())
     .describe(
@@ -67,12 +71,12 @@ export function registerRunContext(
     {
       title: "arkwarden: repo run context",
       description:
-        "Fetch a connected repository's ArkWarden Cloud context: whether it is Cloud-managed, " +
-        "the org's billing plan, the org-mandated required compliance controls, and the repo's " +
-        "stored settings. Use this first to confirm a repo is connected before asking for findings " +
-        "or evidence. Requires ARKWARDEN_API_TOKEN.",
+        "Fetch a repository's ArkWarden Cloud run settings: whether the Cloud marks it as managed, " +
+        "the org's managed-models plan, the org-mandated required compliance controls, and the repo's " +
+        "stored settings. It does NOT say whether a repo is connected, was scanned, or which " +
+        "subscription the org has: for that, call arkwarden_findings and read `scanStatus`. Requires ARKWARDEN_API_TOKEN.",
       inputSchema: z.object(repoInputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_run_context", async ({ owner, repo }) => {
@@ -102,8 +106,8 @@ export function registerRunContext(
       };
 
       const summary = [
-        `${owner}/${repo} — ${structured.managed ? "Cloud-managed" : "plain OSS (not connected)"}`,
-        `plan: ${structured.plan}`,
+        `${owner}/${repo} — ${structured.managed ? "Cloud-managed" : "not marked as Cloud-managed (this does not say whether it is connected or scanned)"}`,
+        `managed-models plan: ${structured.plan}`,
         structured.requiredControls.length > 0
           ? `required controls: ${structured.requiredControls.join(", ")}`
           : "no org-required controls",

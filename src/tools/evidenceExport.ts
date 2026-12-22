@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
-import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
+import { guard, ok, outputSchemaOf, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface EvidenceBundle {
   schema?: string;
@@ -19,6 +19,7 @@ interface EvidenceBundle {
   framework?: { id?: string; name?: string };
   summary?: Record<string, number>;
   controls?: unknown[];
+  scans?: unknown;
   immutable?: boolean;
   content_hash?: string;
   signature?: { key_id?: string; fingerprint_sha256?: string };
@@ -73,7 +74,7 @@ const inputShape = {
     .string()
     .optional()
     .describe(
-      'Compliance framework id (default "cyber-essentials"). Non-starter frameworks (e.g. iso27001) need a crosswalk subscription.',
+      'Compliance framework id (default "cyber-essentials"). Non-starter frameworks (e.g. iso-27001) need a crosswalk subscription.',
     ),
 } as const;
 
@@ -91,7 +92,7 @@ export function registerEvidenceExport(
         "This tool does not check the signature; hand the bundle to arkwarden_verify_evidence to check it " +
         "offline (it is only AUTHENTIC when its key matches a pinned ArkWarden fingerprint). Requires ARKWARDEN_API_TOKEN with the evidence:read scope.",
       inputSchema: z.object(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_evidence_export", async ({ owner, repo, framework }) => {
@@ -141,10 +142,16 @@ export function registerEvidenceExport(
           : ", unsigned"
       }.`;
 
+      // No controls also describes a repository nothing has scanned, so say which it is.
+      const neverScanned =
+        Array.isArray(bundle.scans) &&
+        bundle.scans.some((scan) => (scan as { status?: unknown } | null)?.status === "never_reported")
+          ? " This repository has NEVER BEEN SCANNED, so the bundle evidences nothing: its state is unknown, not compliant."
+          : "";
       const altered = deep.changed
         ? " Hidden or control characters were removed from the bundle (or text cut), so its signature will not verify; treat it as suspect."
         : "";
-      return ok(`${text}${altered} ${UNTRUSTED_NOTE}`, structured);
+      return ok(`${text}${neverScanned}${altered} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }
