@@ -199,5 +199,15 @@ jobs:
       - name: Authenticate to the MCP registry
         run: ./mcp-publisher login github-oidc
 
+      # The registry looks the version up on npm, which can take a minute or two to serve what the job
+      # before this one published, and refuses the entry until it does.
       - name: Publish server to the MCP registry
-        run: ./mcp-publisher publish
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if ./mcp-publisher publish; then exit 0; fi
+            echo "attempt ${attempt} failed; trying again in 20 seconds"
+            sleep 20
+          done
+          echo "::error::the MCP registry did not accept the version"
+          exit 1
