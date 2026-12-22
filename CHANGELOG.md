@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.3](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.2...v0.2.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **package:** leave developer packages out of the published shrinkwrap ([#47](https://github.com/arkwarden-io/arkwarden-mcp/issues/47)) ([a77107e](https://github.com/arkwarden-io/arkwarden-mcp/commit/a77107ea10b30a7e4970a6dab634689788f38b013c8d52031062865a9f55dfd4))
+* **tools:** tell an agent when a repository was never scanned, and put each answer's words in the structured result ([#45](https://github.com/arkwarden-io/arkwarden-mcp/issues/45)) ([74983ba](https://github.com/arkwarden-io/arkwarden-mcp/commit/74983baa1efb2730ec5aa07470de5632c85ff77166b29cb0cf7cee0e6754c435))
+
 ## [0.2.2](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.1...v0.2.2) (2026-12-21)
 
 
