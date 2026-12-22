@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.4](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.3...v0.2.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **release:** wait for npm to serve a new version before listing it in the MCP registry ([#50](https://github.com/arkwarden-io/arkwarden-mcp/issues/50)) ([494c4a5](https://github.com/arkwarden-io/arkwarden-mcp/commit/494c4a551f64bcd9c05a4fe68d7d294af7078674ded8c514752dac57bd5c9f44))
+
+
+### Documentation
+
+* drop the note about the package's former name ([#48](https://github.com/arkwarden-io/arkwarden-mcp/issues/48)) ([142710d](https://github.com/arkwarden-io/arkwarden-mcp/commit/142710ded9b9875008d8d447666432680454ec42753a14d9a226c9adec9f9a81))
+
 ## [0.2.3](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.2...v0.2.3) (2026-12-22)
 
 
