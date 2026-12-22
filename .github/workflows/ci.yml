@@ -81,6 +81,28 @@ jobs:
       - name: Smoke
         run: node scripts/smoke.mjs
 
+      # Packs the tarball the way the publish job does and installs it as a user would: the server
+      # must load, and none of our developer packages may come with it.
+      # The adhoc-packages exception: the one package named is the tarball packed two lines above, and
+      # the shrinkwrap inside it pins everything it brings.
+      - name: Install the packed package
+        run: | # zizmor: ignore[adhoc-packages]
+          set -euo pipefail
+          node scripts/prune-shrinkwrap.mjs
+          dir="$(mktemp -d)"
+          npm pack --ignore-scripts --pack-destination "$dir"
+          git checkout -- npm-shrinkwrap.json
+          cd "$dir"
+          echo '{"private":true}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund ./*.tgz
+          found="$(find node_modules -type d \( -name typescript -o -name lefthook -o -name esbuild -o -path '*/@biomejs/biome' \))"
+          if [ -n "$found" ]; then
+            echo "::error::developer packages are installed with the package: $found"
+            exit 1
+          fi
+          node -e "import('./node_modules/@arkwarden/mcp/dist/server.js').then((m) => { m.createServer(); console.log('installed package loads'); })"
+          du -sh node_modules
+
       # engines.node is >=20.10 but everything above runs on 24, so nothing else
       # notices a dependency that cannot load on the floor. The @sigstore verify
       # packages are one — which is why they are imported lazily. Switch this job to the floor Node and
