@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { cleanDeep, cleanText, MAX_IDENTIFIER_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
-import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
+import { guard, ok, outputSchemaOf, parseCloudResponse, repoInputShape } from "./shared.js";
 
 interface EvidenceBundle {
   schema?: string;
@@ -74,7 +74,7 @@ const inputShape = {
     .string()
     .optional()
     .describe(
-      'Compliance framework id (default "cyber-essentials"). Non-starter frameworks (e.g. iso27001) need a crosswalk subscription.',
+      'Compliance framework id (default "cyber-essentials"). Non-starter frameworks (e.g. iso-27001) need a crosswalk subscription.',
     ),
 } as const;
 
@@ -92,7 +92,7 @@ export function registerEvidenceExport(
         "This tool does not check the signature; hand the bundle to arkwarden_verify_evidence to check it " +
         "offline (it is only AUTHENTIC when its key matches a pinned ArkWarden fingerprint). Requires ARKWARDEN_API_TOKEN with the evidence:read scope.",
       inputSchema: z.object(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_evidence_export", async ({ owner, repo, framework }) => {

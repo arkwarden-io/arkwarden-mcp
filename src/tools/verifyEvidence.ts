@@ -42,7 +42,7 @@ import {
   verifyEvidenceBundle,
 } from "../evidence/verify.js";
 import { cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS } from "../sanitize.js";
-import { fail, guard, ok } from "./shared.js";
+import { fail, guard, ok, outputSchemaOf } from "./shared.js";
 
 /** The most verifier notes passed on. */
 const MAX_ISSUES = 20;
@@ -235,7 +235,7 @@ export function registerVerifyEvidence(server: McpServer): void {
         "signed under a different scheme — a DETACHED .sig over the file's exact bytes — and cannot be verified " +
         "here; use `arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>` for those.",
       inputSchema: z.object(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     guard(

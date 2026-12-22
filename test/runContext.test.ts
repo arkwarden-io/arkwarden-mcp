@@ -69,6 +69,13 @@ test("arkwarden_run_context reports a null plan (org with no billing plan) as no
   assert.match(message.text, /plan: none/);
 });
 
+test("arkwarden_run_context does not call an unmanaged repo disconnected", async () => {
+  const handlers = setup({ getJson: async () => ({ settings: null, oss: true, plan: null }) });
+  const text = (await handlers.get("arkwarden_run_context")!({ owner: "acme", repo: "core" })).content[0]!.text;
+  assert.doesNotMatch(text, /not connected|plain OSS/);
+  assert.match(text, /does not say whether it is connected or scanned/);
+});
+
 test("arkwarden_run_context still fails a payload with no plan field", async () => {
   const handlers = setup({
     getJson: async () => ({ settings: null, oss: false }),

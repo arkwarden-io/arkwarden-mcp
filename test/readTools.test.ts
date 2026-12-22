@@ -365,6 +365,8 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
       });
       const result = await handlers.get("arkwarden_findings")!({ owner: "acme", repo: "core" });
       assert.equal(result.isError, undefined);
+      // Claude Code hands the model only the structured content, so the words have to be in it.
+      assert.equal(result.structuredContent!.message, result.content[0]!.text);
       return { text: result.content[0]!.text, data: result.structuredContent! };
     };
     const property = (name: string, value: string) => ({ name: `arkwarden:${name}`, value });
@@ -374,6 +376,13 @@ describe("a Cloud response of the wrong shape is an error, never a clean result"
       assert.equal(data.scanStatus, "never_scanned");
       assert.equal(data.lastScanAt, null);
       assert.match(text, /NEVER BEEN SCANNED.*unknown, not clean/);
+    });
+
+    it("reported but not kept: names the plan limit, and does not say to scan", async () => {
+      const { text, data } = await ask({ properties: [property("scan-status", "not_kept")] });
+      assert.equal(data.scanStatus, "not_kept");
+      assert.match(text, /DID NOT KEEP.*unknown, not clean.*limit on private repositories/);
+      assert.doesNotMatch(text, /NEVER BEEN SCANNED|Run the ArkWarden Action/);
     });
 
     it("scanned and clean: the commit and the time, and no warning", async () => {

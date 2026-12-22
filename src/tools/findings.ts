@@ -43,7 +43,7 @@ import type { arkwardenClient } from "../api/client.js";
 import { encodeSegment } from "../api/client.js";
 import { arkwardenApiError } from "../api/errors.js";
 import { cleanInertText, cleanText, MAX_IDENTIFIER_CHARS, MAX_MESSAGE_CHARS, UNTRUSTED_NOTE } from "../sanitize.js";
-import { guard, ok, parseCloudResponse, repoInputShape } from "./shared.js";
+import { guard, ok, outputSchemaOf, parseCloudResponse, repoInputShape } from "./shared.js";
 
 export const SEVERITY_ORDER = [
   "critical",
@@ -72,7 +72,7 @@ export interface CycloneDxBom {
 }
 
 /** `unknown`: the Cloud did not say, and there is no commit or finding to show a scan happened. */
-const SCAN_STATUSES = ["scanned", "never_scanned", "unknown"] as const;
+const SCAN_STATUSES = ["scanned", "never_scanned", "not_kept", "unknown"] as const;
 type ScanStatus = (typeof SCAN_STATUSES)[number];
 
 interface Finding {
@@ -209,6 +209,7 @@ function normalizeBom(bom: CycloneDxBom): NormalizedFindings {
 function scanStatusOf(bom: CycloneDxBom, commitSha: string | null, findingCount: number): ScanStatus {
   const stated = propValue(bom.metadata?.properties, "arkwarden:scan-status");
   if (stated === "never_reported") return "never_scanned";
+  if (stated === "not_kept") return "not_kept";
   if (stated === "scanned" || commitSha !== null || findingCount > 0) return "scanned";
   return "unknown";
 }
@@ -223,6 +224,8 @@ function isoTime(value: unknown): string | null {
 function describeScan(flat: Pick<FlattenedFindings, "commitSha" | "scanStatus" | "lastScanAt">): string {
   if (flat.scanStatus === "never_scanned")
     return " This repository has NEVER BEEN SCANNED: ArkWarden holds no scan result for it, so its state is unknown, not clean. Run the ArkWarden Action on its default branch, then ask again.";
+  if (flat.scanStatus === "not_kept")
+    return " A scan of this repository reported, but ArkWarden Cloud DID NOT KEEP its findings, so its state is unknown, not clean. The usual cause is the plan's limit on private repositories: the repository's page in the ArkWarden dashboard says so. Another scan will not change this until the plan has room for it.";
   if (flat.scanStatus === "unknown")
     return " ArkWarden Cloud names no scan for this repository, so it may never have been scanned: treat its state as unknown, not clean.";
   // The commit is whatever a report sent, so only something shaped like one is repeated here.
@@ -317,7 +320,7 @@ const outputShape = {
   scanStatus: z
     .enum(SCAN_STATUSES)
     .describe(
-      "Whether a scan of the repository is on record. With never_scanned or unknown, zero findings means nothing has looked, not that the repository is clean.",
+      "Whether a scan of the repository is on record. With never_scanned, not_kept (a scan reported and its findings were not stored) or unknown, zero findings means nothing has looked, not that the repository is clean.",
     ),
   lastScanAt: z.string().nullable().describe("When the last scan reported (ISO 8601), or null when not known."),
   total: z.number(),
@@ -428,7 +431,7 @@ export function registerFindings(
         "evidence:read scope. Private repos need a paid plan. The same repository's answer may be up to " +
         "30 seconds old when called again in quick succession.",
       inputSchema: z.object(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard(

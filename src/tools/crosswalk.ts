@@ -18,7 +18,7 @@ import {
   TRUNCATED_NOTE,
   UNTRUSTED_NOTE,
 } from "../sanitize.js";
-import { guard, ok } from "./shared.js";
+import { guard, ok, outputSchemaOf } from "./shared.js";
 
 const outputShape = {
   mode: z.enum(["manifest", "framework"]),
@@ -38,7 +38,7 @@ const inputShape = {
     .string()
     .optional()
     .describe(
-      "A framework id (e.g. cyber-essentials, iso27001, ncsc-caf). Omit to get the pack manifest.",
+      "A framework id (e.g. cyber-essentials, iso-27001, ncsc-caf). Omit to get the pack manifest.",
     ),
 } as const;
 
@@ -57,7 +57,7 @@ export function registerCrosswalk(
         "manifest of available frameworks, or with a framework id for its control mapping. Useful to " +
         "explain WHY a finding matters for compliance. Requires ARKWARDEN_API_TOKEN.",
       inputSchema: z.object(inputShape),
-      outputSchema: z.object(outputShape),
+      outputSchema: outputSchemaOf(outputShape),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     guard("arkwarden_crosswalk", async ({ framework }) => {

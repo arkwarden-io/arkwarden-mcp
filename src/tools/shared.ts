@@ -79,12 +79,28 @@ export function parseCloudResponse<S extends z.ZodType>(
   );
 }
 
-/** A success result: a human-readable summary plus machine-readable structure. */
+/**
+ * A tool's output schema: its own fields after the `message` that {@link ok} puts first.
+ *
+ * A client that finds structured content may give the model only that and drop the text (Claude
+ * Code does), so the caveats in the text have to be in the structure as well.
+ */
+export function outputSchemaOf<Shape extends z.ZodRawShape>(shape: Shape) {
+  return z.object({
+    message: z.string().describe("The answer in words, with what limits it. Read it before the other fields."),
+    ...shape,
+  });
+}
+
+/** A success result: a human-readable summary, as text and as `message`, plus machine-readable structure. */
 export function ok(
   summary: string,
   structuredContent: Record<string, unknown>,
 ): ToolResult {
-  return { content: [{ type: "text", text: summary }], structuredContent };
+  return {
+    content: [{ type: "text", text: summary }],
+    structuredContent: { message: summary, ...structuredContent },
+  };
 }
 
 /** An error result the agent can read and act on. */
