@@ -27,6 +27,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       instructions:
         "Access to a repository's ArkWarden Cloud posture. Use arkwarden_health_score " +
         "for a quick public read (no token), arkwarden_findings for the open Terraform findings, " +
+        "arkwarden_policy_rules for the organisation's own rules (read them before writing Terraform), " +
         "arkwarden_evidence_export for signed compliance evidence, and arkwarden_verify_evidence / " +
         "arkwarden_verify_keyless (a signed evidence bundle in a directory; not offered by the hosted server) to confirm a signature. " +
         (config.enableWriteTools
