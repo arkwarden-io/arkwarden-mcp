@@ -58,7 +58,7 @@ export function describeApiFailure(
     case 403:
       return new arkwardenApiError(
         403,
-        parsed.message ?? describeMissingScope(context.path),
+        parsed.message ?? describeWrongRepository(parsed.code, target) ?? describeMissingScope(context.path),
         parsed.code,
       );
     case 404:
@@ -95,6 +95,16 @@ export function describeApiFailure(
         parsed.code,
       );
   }
+}
+
+/**
+ * A token bound to one repository is refused for every other with a 403 whose only text is this
+ * `error`. It has the scope it needs, so telling its owner to re-mint it for a scope is wrong.
+ */
+function describeWrongRepository(code: string | undefined, target: string): string | undefined {
+  return code && /^(This token is bound|Run token is scoped) to a different repository$/.test(code)
+    ? `Forbidden${target}. This token is bound to a different repository: ask about that one, or use an org token that is not bound to a repository.`
+    : undefined;
 }
 
 /**

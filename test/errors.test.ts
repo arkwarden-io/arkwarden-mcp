@@ -44,6 +44,18 @@ test("403 on the evidence export names evidence:read", () => {
   assert.match(err.message, /arkwarden_evidence_export/);
 });
 
+test("403 for a token bound to another repository says so, and never asks for a scope it has", () => {
+  for (const error of ["This token is bound to a different repository", "Run token is scoped to a different repository"]) {
+    const err = describeApiFailure(
+      403,
+      { error },
+      { path: "/api/repo/acme/web/evidence-export", owner: "acme", repo: "web" },
+    );
+    assert.match(err.message, /for acme\/web\. This token is bound to a different repository/);
+    assert.doesNotMatch(err.message, /evidence:read|Re-mint/);
+  }
+});
+
 test("403 on an unrecognized path lists both scopes and their operations", () => {
   const err = describeApiFailure(403, {}, { path: "/api/crosswalk" });
   assert.match(err.message, /evidence:read/);
