@@ -1,7 +1,5 @@
 # @arkwarden/mcp
 
-> **`@arkwarden/mcp` replaces the old `infraweaver-mcp` package, which is no longer on npm.** The server is the same; the package and the commands were renamed (`arkwarden-mcp` and `arkwarden-mcp-http`). Install it with `npx -y -p @arkwarden/mcp arkwarden-mcp`.
-
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [ArkWarden Cloud](https://arkwarden.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
 > This is the **ArkWarden MCP server**: it reads posture ArkWarden already recorded in your Cloud account. It is complementary to the ArkWarden Refactor's local `arkwarden mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did ArkWarden find, and is it compliant?"*; use `arkwarden mcp` to *scan/validate/plan* right now.
@@ -212,7 +210,7 @@ Two trusted-publishing facts that outlive any single release:
 
 - **The first publish of a new package name is manual.** A trusted publisher is
   configured on an existing package's settings page, so the name must exist
-  first — `0.1.0` of the old `infraweaver-mcp` was published by hand (`npm publish --access public`), and so is the first release of `@arkwarden/mcp`, which needs the `@arkwarden` scope on npm first.
+  first (`npm publish --access public`), as `@arkwarden/mcp` was.
 - **The trusted-publisher config is per package name.** Renaming the package
   needs a fresh manual first publish and a new trusted-publisher config, and the
   old name cannot be taken back cleanly: `npm unpublish` is only allowed within
