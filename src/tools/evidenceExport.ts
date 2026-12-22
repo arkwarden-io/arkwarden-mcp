@@ -19,6 +19,7 @@ interface EvidenceBundle {
   framework?: { id?: string; name?: string };
   summary?: Record<string, number>;
   controls?: unknown[];
+  scans?: unknown;
   immutable?: boolean;
   content_hash?: string;
   signature?: { key_id?: string; fingerprint_sha256?: string };
@@ -141,10 +142,16 @@ export function registerEvidenceExport(
           : ", unsigned"
       }.`;
 
+      // No controls also describes a repository nothing has scanned, so say which it is.
+      const neverScanned =
+        Array.isArray(bundle.scans) &&
+        bundle.scans.some((scan) => (scan as { status?: unknown } | null)?.status === "never_reported")
+          ? " This repository has NEVER BEEN SCANNED, so the bundle evidences nothing: its state is unknown, not compliant."
+          : "";
       const altered = deep.changed
         ? " Hidden or control characters were removed from the bundle (or text cut), so its signature will not verify; treat it as suspect."
         : "";
-      return ok(`${text}${altered} ${UNTRUSTED_NOTE}`, structured);
+      return ok(`${text}${neverScanned}${altered} ${UNTRUSTED_NOTE}`, structured);
     }),
   );
 }
