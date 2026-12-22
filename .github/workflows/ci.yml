@@ -83,8 +83,10 @@ jobs:
 
       # Packs the tarball the way the publish job does and installs it as a user would: the server
       # must load, and none of our developer packages may come with it.
+      # The adhoc-packages exception: the one package named is the tarball packed two lines above, and
+      # the shrinkwrap inside it pins everything it brings.
       - name: Install the packed package
-        run: |
+        run: | # zizmor: ignore[adhoc-packages]
           set -euo pipefail
           node scripts/prune-shrinkwrap.mjs
           dir="$(mktemp -d)"
