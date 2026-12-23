@@ -185,8 +185,8 @@ Set `ARKWARDEN_API_TOKEN` in the Inspector's environment panel, then call any to
 Releases are automated with [release-please](https://github.com/googleapis/release-please),
 driven by [Conventional Commits](https://www.conventionalcommits.org/):
 
-- Before 1.0 the config bumps the patch for both: `feat: …` and `fix: …` → patch bump;
-  `feat!:` / `BREAKING CHANGE:` → minor bump. `chore:`/`test:` are hidden from the changelog.
+- Before 1.0 the config bumps the patch for both: `feat: …` and `fix: …` → patch bump.
+  A title with `!` is refused. `chore:`/`test:` are hidden from the changelog.
 - On each push to `main`, the `release-please` workflow maintains a **release PR**
   that bumps the version and updates `CHANGELOG.md`.
 - The tests run first (the `test` job, which the release job needs), so a failing
