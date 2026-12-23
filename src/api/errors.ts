@@ -121,6 +121,9 @@ function describeMissingScope(path: string | undefined): string {
   if (path?.includes("/remediations")) {
     return `Forbidden. arkwarden_remediate and arkwarden_remediation_status need an org token carrying the remediate:write scope — human-minted org tokens have it, machine/CI tokens deliberately don't. ${REMINT}`;
   }
+  if (path?.includes("/run-context")) {
+    return `Forbidden. arkwarden_run_context and arkwarden_policy_rules need an org token carrying the read scope. ${REMINT}`;
+  }
   if (path?.includes("/evidence-export")) {
     // arkwarden_findings reads the same route (?format=cyclonedx), so name
     // both — a findings 403 must not blame a tool the user never called.

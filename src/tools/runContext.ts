@@ -4,8 +4,9 @@
  * Wraps `GET /api/repo/{owner}/{repo}/run-context`. The raw endpoint also returns
  * `apiToken` and (for repo-bound CI identities) `moduleCredentials` — both are
  * SECRETS and are deliberately dropped here so an agent never sees them. The
- * engine-run payloads (`provenFixes`, `noiseProfile`, `provenTransforms`,
- * `policyRules`) are dropped too: they configure a scan run, not an agent.
+ * engine-run payloads (`provenFixes`, `noiseProfile`, `provenTransforms`)
+ * are dropped too: they configure a scan run, not an agent. `policyRules` has its own
+ * tool, arkwarden_policy_rules.
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";

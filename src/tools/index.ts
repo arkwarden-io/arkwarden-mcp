@@ -6,6 +6,7 @@ import { registerCrosswalk } from "./crosswalk.js";
 import { registerEvidenceExport } from "./evidenceExport.js";
 import { registerFindings } from "./findings.js";
 import { registerHealthScore } from "./healthScore.js";
+import { registerPolicyRules } from "./policyRules.js";
 import { registerRemediate, registerRemediationStatus } from "./remediate.js";
 import { registerRunContext } from "./runContext.js";
 import { registerVerifyEvidence } from "./verifyEvidence.js";
@@ -25,6 +26,7 @@ export function registerAllTools(
 ): void {
   // Authenticated Cloud reads.
   registerRunContext(server, client);
+  registerPolicyRules(server, client);
   registerFindings(server, client);
   registerEvidenceExport(server, client);
   registerCrosswalk(server, client);

@@ -121,6 +121,7 @@ const ALL_TOOLS = [
   "arkwarden_evidence_export",
   "arkwarden_findings",
   "arkwarden_health_score",
+  "arkwarden_policy_rules",
   "arkwarden_remediation_status",
   "arkwarden_run_context",
   "arkwarden_verify_evidence",
