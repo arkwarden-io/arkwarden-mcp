@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.4...v0.2.5) (2026-12-23)
+
+
+### Features
+
+* add arkwarden_policy_rules so agents can read the organisation's own rules ([#51](https://github.com/arkwarden-io/arkwarden-mcp/issues/51)) ([baa7689](https://github.com/arkwarden-io/arkwarden-mcp/commit/baa76899431c452712feec661dc5a16823fd41f487ec7a56ff94092d287e1fd5))
+
 ## [0.2.4](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.3...v0.2.4) (2026-12-22)
 
 
