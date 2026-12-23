@@ -14,7 +14,7 @@ Do not edit it by hand.
 | --- | --- | --- |
 | @gar/promise-retry | 1.0.3 | MIT |
 | @hono/node-server | 2.1.11 | MIT |
-| @isaacs/nonrecursive-glob-match | 1.1.0 | BlueOak-1.0.0 |
+| @isaacs/nonrecursive-glob-match | 1.1.9 | BlueOak-1.0.0 |
 | @modelcontextprotocol/core | 2.4.0 | Apache-2.0 |
 | @modelcontextprotocol/express | 2.0.2 | Apache-2.0 |
 | @modelcontextprotocol/node | 2.1.2 | Apache-2.0 |
@@ -58,7 +58,7 @@ Do not edit it by hand.
 | gopd | 1.2.0 | MIT |
 | has-symbols | 1.1.0 | MIT |
 | hasown | 2.0.4 | MIT |
-| hono | 4.13.19 | MIT |
+| hono | 4.13.27 | MIT |
 | http-errors | 2.0.1 | MIT |
 | iconv-lite | 0.7.3 | MIT |
 | inherits | 2.0.4 | ISC |
@@ -69,7 +69,7 @@ Do not edit it by hand.
 | merge-descriptors | 2.0.0 | MIT |
 | mime-db | 1.54.0 | MIT |
 | mime-types | 3.0.2 | MIT |
-| minimatch | 11.0.9 | BlueOak-1.0.0 |
+| minimatch | 11.0.21 | BlueOak-1.0.0 |
 | ms | 2.1.3 | MIT |
 | negotiator | 1.0.0 | MIT |
 | object-assign | 4.1.1 | MIT |
@@ -167,9 +167,10 @@ SOFTWARE.
 
 ---
 
-## @isaacs/nonrecursive-glob-match 1.1.0
+## @isaacs/nonrecursive-glob-match 1.1.9
 
 Licence: BlueOak-1.0.0
+Source: https://github.com/isaacs/nonrecursive-glob-match
 
 ### LICENSE.md
 
@@ -3359,7 +3360,7 @@ SOFTWARE.
 
 ---
 
-## hono 4.13.19
+## hono 4.13.27
 
 Licence: MIT
 Source: https://github.com/honojs/hono
@@ -3707,7 +3708,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
 
-## minimatch 11.0.9
+## minimatch 11.0.21
 
 Licence: BlueOak-1.0.0
 Source: ssh://git@github.com/isaacs/minimatch
