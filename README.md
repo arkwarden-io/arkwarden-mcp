@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI coding agent (Claude Code, Cursor, Windsurf, …) **read-only** access to a repository's [ArkWarden Cloud](https://arkwarden.io) posture — its open Terraform findings, public health score, and signed compliance evidence — without ever writing to the repo or holding a cloud credential.
 
-> This is the **ArkWarden MCP server**: it reads posture ArkWarden already recorded in your Cloud account. It is complementary to the ArkWarden Refactor's local `arkwarden mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did ArkWarden find, and is it compliant?"*; use `arkwarden mcp` to *scan/validate/plan* right now.
+> This is the **ArkWarden MCP server**: it reads posture ArkWarden already recorded in your Cloud account. It is complementary to the ArkWarden Refactor's local `arkwarden refactor mcp` command, which runs the Terraform scanners on your working tree. Use this one to ask *"what did ArkWarden find, and is it compliant?"*; use `arkwarden refactor mcp` to *scan/validate/plan* right now.
 
 ## Tools
 
@@ -42,7 +42,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `ARKWARDEN_API_URL` | `https://arkwarden.io` | Your Cloud base URL, no trailing slash (API served under `/api`). https, or http for a loopback host only; no query, fragment or credentials. |
 | `ARKWARDEN_API_TOKEN` | — | The `akw_…` org token for the **stdio** transport. Optional at boot; required per-call for authenticated tools. **Ignored by the HTTP transport**, where each client sends its own token (see below). |
 | `ARKWARDEN_API_TIMEOUT_MS` | `30000` | Per-request timeout (covers body read). Digits only: `30s` or `1e4` is refused with a warning and the default is used. |
-| `ARKWARDEN_EVIDENCE_FINGERPRINTS` | *(none)* | Extra published signing-key fingerprint(s) to confirm evidence provenance. **Extends** (does not replace) the server's built-in published pins — add a self-hosted deployment's key here. |
+| `ARKWARDEN_EVIDENCE_FINGERPRINTS` | *(none)* | The signing-key fingerprint(s) you trust, to confirm evidence provenance. The server has no built-in pin: set this to the key ArkWarden Cloud publishes (see [Where the fingerprint comes from](#use-it-in-an-mcp-client-stdio)), or to a self-hosted deployment's key. |
 | `ARKWARDEN_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
 | `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `arkwarden_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
 | `ARKWARDEN_MCP_BUNDLE_ROOT` | the directory the server was started in | `arkwarden_verify_keyless` (stdio) reads only a bundle directory inside this folder, links resolved. A directory the agent names outside it, or a network-share or device path, is refused without saying what is there. |
@@ -94,7 +94,7 @@ Then ask your agent things like:
 - *"List the critical and high findings for `acme/platform-core`."* → `arkwarden_findings`
 - *"Export the Cyber Essentials evidence and verify it offline."* → `arkwarden_evidence_export` → `arkwarden_verify_evidence`
 
-> **Authenticity vs. integrity.** `arkwarden_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **ArkWarden's**, its fingerprint must match a pinned one — a built-in pin or one the operator sets in `ARKWARDEN_EVIDENCE_FINGERPRINTS` (built-in defaults will ship once ArkWarden Cloud's signing-key fingerprint is published; until then no default pin exists and zero-config verification tops out at "signed, provenance unconfirmed"). When one matches, the tool reports `provenanceConfirmed: true` and `verified: true`; with no pin at all it returns `provenanceConfirmed: null` and `verified: false` (a self-signed bundle is only `integrityVerified: true`) and flags the gap. A bundle whose `fingerprint_sha256` claim is not the fingerprint of its own embedded key fails outright, and the `fingerprintSha256` the tool reports is always the one derived from the key (`claimedFingerprintSha256` echoes the claim). The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as ArkWarden provenance. `pinSource` always says which pin matched.
+> **Authenticity vs. integrity.** `arkwarden_verify_evidence` recomputes the hash and checks the Ed25519 signature, but a valid signature only proves the bundle was signed by *whatever key it embeds*. To prove it is genuinely **ArkWarden's**, its fingerprint must match one the operator sets in `ARKWARDEN_EVIDENCE_FINGERPRINTS`. The server has no built-in pin, so until you set one the best result is "signed, provenance unconfirmed". When one matches, the tool reports `provenanceConfirmed: true` and `verified: true`; with no pin at all it returns `provenanceConfirmed: null` and `verified: false` (a self-signed bundle is only `integrityVerified: true`) and flags the gap. A bundle whose `fingerprint_sha256` claim is not the fingerprint of its own embedded key fails outright, and the `fingerprintSha256` the tool reports is always the one derived from the key (`claimedFingerprintSha256` echoes the claim). The per-call `expectedFingerprint` argument is checked too, but it arrives alongside the bundle, so a match on it alone is reported as "matches the fingerprint the caller supplied" (`pinSource: "caller"`, `provenanceConfirmed: false`) — never as ArkWarden provenance. `pinSource` always says which pin matched.
 >
 > **Where the fingerprint comes from.** ArkWarden Cloud serves its current evidence signing key at `/.well-known/arkwarden-evidence-keys.json` on the Cloud origin — each entry's `fingerprint_sha256` is the value to pin in `ARKWARDEN_EVIDENCE_FINGERPRINTS`. Fetch it yourself over HTTPS from the origin you trust; this server never fetches pins.
 >
@@ -105,7 +105,7 @@ Then ask your agent things like:
 Handing an Action bundle to this tool therefore reports a verification **failure** — missing signature bytes, missing content hash — which is a scheme mismatch, **not** a tampered artefact. The tool says so explicitly in its output when it recognises one. Verify engine bundles with the standalone verifier instead:
 
 ```bash
-arkwarden verify-evidence <bundle> <bundle>.sig <pubkey>
+arkwarden refactor verify-evidence <bundle> <bundle>.sig <pubkey>
 ```
 
 ## Run the hosted HTTP transport
