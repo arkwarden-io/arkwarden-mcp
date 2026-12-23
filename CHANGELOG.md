@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.6](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.5...v0.2.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update hono, minimatch, cross-spawn and semver past their published advisories ([#54](https://github.com/arkwarden-io/arkwarden-mcp/issues/54)) ([b745d13](https://github.com/arkwarden-io/arkwarden-mcp/commit/b745d131870599635a222e292c53fd203482218b6dca75cc27cd0a7bf9ef59fd))
+* **deps:** update the MCP server SDK to 2.5.0 and Sigstore verification to 4.1.5 ([#56](https://github.com/arkwarden-io/arkwarden-mcp/issues/56)) ([37ada96](https://github.com/arkwarden-io/arkwarden-mcp/commit/37ada961ab2780aab5f0b4612d10f33a7410ccd6494b053171ef18941a6dd02c))
+
+
+### Documentation
+
+* use the current command names and say no signing key is built in ([#57](https://github.com/arkwarden-io/arkwarden-mcp/issues/57)) ([6fffc63](https://github.com/arkwarden-io/arkwarden-mcp/commit/6fffc63e6ad0b45c2f041bea132843aae7f5c998ea9b94867e7609d4992bb713))
+
 ## [0.2.5](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.4...v0.2.5) (2026-12-23)
 
 
