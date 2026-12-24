@@ -34,7 +34,18 @@ date pass quietly.
 How a security fix is released without waiting for the normal cadence is in
 [EMERGENCY-RELEASE.md](EMERGENCY-RELEASE.md).
 
-The full policy, including the safe-harbour terms for good-faith research, is ArkWarden Refactor's [`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md), which governs this package too.
+The full policy is ArkWarden Refactor's [`SECURITY.md`](https://github.com/arkwarden-io/arkwarden-refactor/blob/main/SECURITY.md), which governs this package too.
+
+## Safe harbour
+
+If you make a good-faith effort to follow this policy while researching a vulnerability, we will not
+pursue or support legal action against you, and we will work with you to understand and resolve the issue
+quickly. Good faith means: only test against your own repositories and installations, do not access,
+modify or retain data that is not yours, give us reasonable time to fix before public disclosure, and
+stop as soon as you have enough to write the report. If you are unsure whether something is in bounds,
+ask first at <security@arkwarden.io>. Asking is always in bounds.
+
+This is not a bug-bounty programme; we pay no monetary rewards.
 
 ## Scope
 
