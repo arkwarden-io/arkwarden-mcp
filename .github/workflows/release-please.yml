@@ -59,7 +59,7 @@ jobs:
       # it this falls back to GITHUB_TOKEN, whose PRs trigger no workflows (or
       # wait for approval in a private repo), so the release PR never gets checks.
       - id: release
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
