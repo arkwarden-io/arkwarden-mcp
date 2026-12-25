@@ -12,7 +12,9 @@
  *     older Cloud, a 403, a 429, a 200 whose body is not a whoami answer): the question
  *     was not answered. That is NOT "valid": the caller is refused with a 503, so an
  *     outage fails closed. A 403 in particular is never read as proof of a real token.
- * The scopes the Cloud reports are checked for shape and then dropped: nothing here
+ * The `org_id` of an accepted token is kept with its cached answer, so the transport can
+ * count a request against its organisation without asking again. The scopes the Cloud
+ * reports are checked for shape and then dropped: nothing here
  * uses them (each tool states its own scope error), and a verdict that carried them
  * would be one more place a token's detail could end up in a log.
  *
@@ -78,6 +80,8 @@ export interface TokenVerifier {
    * call without one is not limited per address.
    */
   verify(token: string, address?: string): Promise<TokenVerdict>;
+  /** The organisation the Cloud named for a token it accepted. No Cloud call. */
+  organisationOf(token: string): string | undefined;
   /** Whole seconds `address` should wait after a `limited` verdict. At least one. */
   retryAfterSeconds(address: string): number;
 }
@@ -136,7 +140,7 @@ export function isWhoamiAnswer(body: unknown): boolean {
 
 /** A table of expiring answers, bounded by count: the oldest goes first. */
 class AnswerTable {
-  private readonly entries = new Map<string, number>();
+  private readonly entries = new Map<string, { expires: number; orgId?: string }>();
 
   constructor(
     private readonly maxEntries: number,
@@ -144,7 +148,7 @@ class AnswerTable {
   ) {}
 
   has(key: string): boolean {
-    const expires = this.entries.get(key);
+    const expires = this.entries.get(key)?.expires;
     if (expires === undefined) return false;
     if (expires <= this.now()) {
       this.entries.delete(key);
@@ -153,9 +157,14 @@ class AnswerTable {
     return true;
   }
 
-  set(key: string, ttlMs: number): void {
+  /** The organisation held with an answer, expired or not: read just after `has` or `set`. */
+  orgId(key: string): string | undefined {
+    return this.entries.get(key)?.orgId;
+  }
+
+  set(key: string, ttlMs: number, orgId?: string): void {
     this.entries.delete(key);
-    this.entries.set(key, this.now() + ttlMs);
+    this.entries.set(key, { expires: this.now() + ttlMs, ...(orgId ? { orgId } : {}) });
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next();
       if (oldest.done) break;
@@ -190,18 +199,21 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
   const accepted = new AnswerTable(maxEntries, now);
   const refused = new AnswerTable(maxEntries, now);
   const inFlight = new Map<string, Promise<TokenVerdict>>();
+  const keyOf = (token: string): string => `${config.apiUrl}\0${tokenKey(token)}`;
   const inFlightByAddress = new Map<string, number>();
   const windows = new Map<string, AddressWindow>();
   const timeoutMs = Math.min(config.timeoutMs, checkTimeoutMs);
 
-  async function ask(token: string): Promise<TokenVerdict> {
+  async function ask(token: string): Promise<{ verdict: TokenVerdict; orgId?: string }> {
     const client = new arkwardenClient({ ...config, apiToken: token, timeoutMs });
     try {
       const body = await client.getJson<unknown>({ path: WHOAMI_PATH });
-      return isWhoamiAnswer(body) ? "valid" : "unavailable";
+      return isWhoamiAnswer(body)
+        ? { verdict: "valid", orgId: (body as { org_id: string }).org_id }
+        : { verdict: "unavailable" };
     } catch (error) {
-      if (error instanceof arkwardenApiError && error.status === 401) return "rejected";
-      return "unavailable";
+      if (error instanceof arkwardenApiError && error.status === 401) return { verdict: "rejected" };
+      return { verdict: "unavailable" };
     }
   }
 
@@ -230,7 +242,7 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
 
   return {
     async verify(token, address) {
-      const key = `${config.apiUrl}\0${tokenKey(token)}`;
+      const key = keyOf(token);
       if (accepted.has(key)) return "valid";
       if (refused.has(key)) return "rejected";
       const pending = inFlight.get(key);
@@ -243,8 +255,8 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
         windowFor(who).count += 1;
         inFlightByAddress.set(who, (inFlightByAddress.get(who) ?? 0) + 1);
       }
-      const check = ask(token).then((verdict) => {
-        if (verdict === "valid") accepted.set(key, positiveTtlMs);
+      const check = ask(token).then(({ verdict, orgId }) => {
+        if (verdict === "valid") accepted.set(key, positiveTtlMs, orgId);
         else if (verdict === "rejected") refused.set(key, negativeTtlMs);
         return verdict;
       });
@@ -259,6 +271,10 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
           else inFlightByAddress.delete(who);
         }
       }
+    },
+
+    organisationOf(token) {
+      return accepted.orgId(keyOf(token));
     },
 
     retryAfterSeconds(address) {

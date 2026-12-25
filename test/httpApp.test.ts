@@ -1322,6 +1322,49 @@ describe("one address holds only its share of the in-flight slots", () => {
   });
 });
 
+describe("one organisation holds only its share of the in-flight slots", () => {
+  it("refuses a further request whatever token and address it uses, and serves another organisation", async () => {
+    const cloud = createHttpServer((req, res) => {
+      const org = req.headers.authorization === `Bearer ${TOKEN_NO_READ}` ? "org-2" : "org-1";
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ org_id: org, scopes: ["read"], kind: "org_token" }));
+    });
+    await new Promise<void>((resolve) => cloud.listen(0, "127.0.0.1", resolve));
+    after(() => {
+      cloud.closeAllConnections();
+      cloud.close();
+    });
+    const apiUrl = `http://127.0.0.1:${(cloud.address() as AddressInfo).port}`;
+    const { port } = await start({
+      maxInflight: 6,
+      maxInflightPerOrganisation: 1,
+      trustedProxyHops: 1,
+      config: { ...config, apiUrl },
+    });
+    const req = httpRequest({
+      host: "127.0.0.1",
+      port,
+      path: "/mcp",
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": "1000000",
+        "x-forwarded-for": "198.51.100.1",
+        ...bearer(TOKEN_A),
+      },
+    });
+    req.on("error", () => {});
+    after(() => void req.destroy());
+    await new Promise<void>((resolve) => req.write(" ", () => resolve()));
+    await new Promise((r) => setTimeout(r, 100));
+    const same = await rawPost(port, { "x-forwarded-for": "198.51.100.2", ...bearer(TOKEN_B) });
+    assert.equal(same.status, 429, "a second token of the same organisation is over its share");
+    assert.match(same.text, /organisation/);
+    const other = await rawPost(port, { "x-forwarded-for": "198.51.100.3", ...bearer(TOKEN_NO_READ) });
+    assert.ok(other.status !== 429 && other.status !== 503, "another organisation has its own share");
+  });
+});
+
 describe("a slot is never held by a caller that is gone", () => {
   /** A Cloud whose whoami answer takes `delayMs`, so a caller can hang up during the check. */
   async function startSlowCloud(delayMs: number): Promise<{ url: string }> {
