@@ -31,7 +31,7 @@ All tools are read-only **except `arkwarden_remediate`**, the single write path 
 
 - Node.js ≥ 20.10 — except `arkwarden_verify_keyless`, which loads the `@sigstore` verify packages on first use (sigstore-js, against the Sigstore trusted root, falling back to the one shipped with it when the live one cannot be fetched) and needs a Node their `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
 - An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
-- An ArkWarden Cloud org token (`akw_…`) for the authenticated tools — mint one in **Dashboard → Settings → Tokens**. `arkwarden_findings` and `arkwarden_evidence_export` additionally need the `evidence:read` scope; `arkwarden_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the ArkWarden GitHub App installed on the org.
+- An ArkWarden Cloud org token (`akw_…`) for the authenticated tools — mint one in **Dashboard → API tokens** (Admins only). `arkwarden_findings` and `arkwarden_evidence_export` additionally need the `evidence:read` scope; `arkwarden_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the ArkWarden GitHub App installed on the org.
 
 ## Configuration
 
