@@ -8,10 +8,8 @@
  * cap 503s, CORS stays closed — and that the SDK's per-request handler is wired
  * to the real server factory: a `tools/list` over the wire names every tool.
  *
- * Two eras are asserted deliberately: the modern client succeeds, and a 2025-era
- * `initialize` handshake is REFUSED, because `legacy: "reject"` is a decision
- * (no users to keep compatible; no half-served protocol) and a silently
- * re-enabled legacy path would pass every other test here.
+ * Both eras are asserted: the modern client, and the 2025-era `initialize`
+ * handshake that some clients still open with, which goes through the same gate.
  */
 import assert from "node:assert/strict";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
@@ -96,7 +94,7 @@ after(async () => {
 
 /** A real 2026-07-28 client against the running app. Pinned to the revision,
  *  not `auto`: the client's default negotiation is the 2025 connect sequence,
- *  which this server refuses by design (see the legacy case below). */
+ *  covered by its own cases below. */
 async function connect(
   url: string,
   headers: Record<string, string> = bearer(TOKEN_A),
@@ -239,31 +237,6 @@ describe("/mcp — the 2026-07-28 surface", () => {
     }
   });
 
-  it("REFUSES a 2025-era client: a bare initialize handshake is not served", async () => {
-    const { url } = await start();
-    const res = await fetch(`${url}/mcp`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        ...bearer(TOKEN_A),
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-11-25",
-          capabilities: {},
-          clientInfo: { name: "legacy", version: "0.0.0" },
-        },
-      }),
-    });
-    assert.notEqual(res.status, 200, "a legacy handshake must not be answered as success");
-    const text = await res.text();
-    assert.equal(text.includes('"serverInfo"'), false, "no server identity is handed to a legacy client");
-  });
-
   it("answers GET and DELETE /mcp with a JSON-RPC 405 — there are no sessions to stream or end", async () => {
     const { url } = await start();
     for (const method of ["GET", "DELETE"]) {
@@ -330,6 +303,84 @@ describe("/mcp — the 2026-07-28 surface", () => {
       assert.equal(tools.length, ALL_TOOLS.length, `request ${i + 1} was refused`);
       await client.close();
     }
+  });
+});
+
+/** One raw JSON-RPC POST, as a 2025-era client sends it. */
+async function post(url: string, body: unknown, headers: Record<string, string> = bearer(TOKEN_A)) {
+  const res = await fetch(`${url}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  const data = text.split("\n").find((line) => line.startsWith("data:"));
+  return { status: res.status, body: JSON.parse(data ? data.slice(5) : text) };
+}
+
+function initialize(protocolVersion: string) {
+  return {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion, capabilities: { elicitation: {} }, clientInfo: { name: "older", version: "0" } },
+  };
+}
+
+describe("/mcp — 2025-era clients", () => {
+  for (const version of ["2025-11-25", "2025-06-18", "2025-03-26"]) {
+    it(`answers a ${version} handshake with that version`, async () => {
+      const { url } = await start();
+      const res = await post(url, initialize(version));
+      assert.equal(res.status, 200);
+      assert.equal(res.body.result.protocolVersion, version);
+    });
+  }
+
+  it("lists and calls tools for the SDK client's default 2025 handshake", async () => {
+    const { url } = await start();
+    const client = new Client({ name: "older", version: "0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: bearer(TOKEN_A) } }),
+    );
+    try {
+      assert.equal(client.getNegotiatedProtocolVersion(), "2025-11-25");
+      const { tools } = await client.listTools();
+      assert.deepEqual(tools.map((t) => t.name).sort(), [...ALL_TOOLS].sort());
+      const result = await client.callTool({
+        name: "arkwarden_verify_evidence",
+        arguments: { bundle: { schema: "x", org: "acme" } },
+      });
+      assert.ok(result.structuredContent);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("asks a 2025-era caller for a token like any other", async () => {
+    const { url } = await start();
+    assert.equal((await post(url, initialize("2025-11-25"), {})).status, 401);
+    assert.equal((await post(url, initialize("2025-11-25"), bearer(TOKEN_UNKNOWN))).status, 401);
+  });
+
+  it("refuses a batch, which would run many calls in one in-flight slot", async () => {
+    const { url } = await start();
+    const call = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/list" });
+    const res = await post(url, [call(1), call(2)]);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, -32600);
+  });
+
+  it("does not dispatch a fix run it cannot ask the user about", async () => {
+    const { url } = await start({ config: { ...config, enableWriteTools: true } });
+    const res = await post(url, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "arkwarden_remediate", arguments: { owner: "acme", repo: "core", concernIds: ["c1"] } },
+    });
+    assert.equal(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /cannot ask the user/);
   });
 });
 

@@ -30,8 +30,18 @@ All tools are read-only **except `arkwarden_remediate`**, the single write path 
 ## Requirements
 
 - Node.js ≥ 20.10 — except `arkwarden_verify_keyless`, which loads the `@sigstore` verify packages on first use (sigstore-js, against the Sigstore trusted root, falling back to the one shipped with it when the live one cannot be fetched) and needs a Node their `engines` range accepts (currently ^22.22.2, ^24.15.0 or ≥ 26). On an older Node that one tool returns an error; the rest work.
-- An MCP client that speaks the **`2026-07-28`** protocol revision. This server implements that revision only (SDK v2, `@modelcontextprotocol/server` 2.x) and refuses the 2025-era `initialize` handshake with a `-32022 Unsupported protocol version` error that names the supported revision. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
+- An MCP client. The server speaks the **`2026-07-28`** protocol revision and also answers the older `initialize` handshake (`2025-11-25`, `2025-06-18`, `2025-03-26` and the other revisions the SDK supports), over stdio and HTTP. `arkwarden_remediate` needs `2026-07-28`: on an older connection it refuses. See [Client support](#client-support).
 - An ArkWarden Cloud org token (`akw_…`) for the authenticated tools — mint one in **Dashboard → API tokens** (Admins only). `arkwarden_findings` and `arkwarden_evidence_export` additionally need the `evidence:read` scope; `arkwarden_remediate` needs the `remediate:write` scope (carried by human-minted tokens — re-mint if an older token predates it) and the ArkWarden GitHub App installed on the org.
+
+### Client support
+
+As checked on 25 December 2026:
+
+| Client | What we know |
+| --- | --- |
+| Claude Code 2.1.357 | Tested against this server (`claude mcp list`, signed out), stdio and HTTP: connects with `2026-07-28`, and with `2025-11-25` when `MCP_PROTOCOL_NEGOTIATION=legacy`. No tool call was made from it. |
+| Cursor | Not tested by us. Cursor staff wrote on [21 September 2026](https://forum.cursor.com/t/mcp-client-cannot-connect-to-modern-only-2026-07-28-streamable-http-servers-legacy-initialize-rejected/172536) that it supports `2025-11-25` and earlier for remote servers, and on 18 December 2026 that 3.30 and later also reaches `2026-07-28` servers that refuse `initialize`, without `input_required` prompts. This server answers `initialize`, so expect the older revision. |
+| Windsurf (now Devin Desktop) | Not tested by us. Its [changelog](https://docs.devin.ai/desktop/changelog) adds `2026-07-28` in 3.10.67 (12 October 2026). Earlier versions use the older handshake, which this server answers. |
 
 ## Configuration
 
@@ -119,7 +129,7 @@ npm run start:http          # listens on http://127.0.0.1:3010/mcp
 
 It binds **loopback only** by default, ships with DNS-rebinding protection on by default, and keeps CORS off until you set `ARKWARDEN_MCP_ALLOWED_ORIGINS`. A `Dockerfile` is included for hosting.
 
-The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions: every request is self-contained — no `Mcp-Session-Id`, no initialize handshake — and the SDK builds a fresh server per request. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
+The transport speaks the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/changelog), which has no protocol-level sessions, and serves older clients statelessly too: there is no `Mcp-Session-Id`, and the SDK builds a fresh server per request. JSON-RPC batches are refused. Any replica can serve any request, so it scales horizontally behind a load balancer with no sticky routing. See [MCP-PROTOCOL.md](./MCP-PROTOCOL.md).
 
 **Each client sends its own ArkWarden token.** In hosted mode the bearer on every `/mcp` request is the caller's own `akw_…` token, and the server forwards *that* token to ArkWarden Cloud. The server holds no token of its own, so there is no shared identity: a request with no `Authorization: Bearer akw_…` header, or one that is not shaped like an ArkWarden token, is refused with `401` (and a `WWW-Authenticate: Bearer` header) before its body is read and without a call to the Cloud.
 
@@ -179,7 +189,7 @@ Set `ARKWARDEN_API_TOKEN` in the Inspector's environment panel, then call any to
 - **404 Not found** — the repo isn't connected to this org yet, or hasn't reported a run.
 - **"no public report" from `arkwarden_health_score`** — the repo is private, unconnected, or unscanned; the public badge never discloses private posture.
 - **Nothing shows in the client** — check the client's MCP server logs (this server logs to **stderr**; stdout is reserved for JSON-RPC).
-- **`Unsupported protocol version: 2025-11-25` (`-32022`)** — the client is speaking the 2025-era protocol. This server implements `2026-07-28` only; upgrade the client (or, for the SDK's own `Client`, pin it: `versionNegotiation: { mode: { pin: "2026-07-28" } }`).
+- **`Unsupported protocol version` (`-32022`)** — the client asked for a revision this server does not know. The error lists the ones it can use.
 
 ## Releasing
 

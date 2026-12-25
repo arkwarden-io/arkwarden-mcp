@@ -152,7 +152,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
   logger.info("streamable-http server ready", {
     url: `http://${BIND_ADDRESS}:${PORT}/mcp`,
     bind: BIND_ADDRESS,
-    protocol: "2026-07-28",
+    protocol: "2026-07-28, and 2025-era initialize",
     auth: "each client's own ArkWarden token as the bearer",
     apiUrl: config.apiUrl,
     allowedHosts:

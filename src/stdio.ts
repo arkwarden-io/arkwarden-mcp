@@ -6,10 +6,9 @@
  * Register the server as `arkwarden` in an MCP client with:
  *   claude mcp add arkwarden -e ARKWARDEN_API_TOKEN=akw_… -- npx -y -p @arkwarden/mcp arkwarden-mcp
  *
- * Speaks the 2026-07-28 protocol revision only (`legacy: "reject"`): there is no
- * `initialize` handshake to serve, every request carries its own protocol
- * version and client identity in `_meta`, and a 2025-era client is refused with
- * a diagnosable error rather than half-served.
+ * Serves the 2026-07-28 protocol revision and, for clients that still open with
+ * `initialize`, the 2025 revisions the SDK supports (`legacy: "serve"`). The first
+ * message of a connection decides which.
  */
 
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -19,11 +18,11 @@ import { logger } from "./logger.js";
 import { createServer } from "./server.js";
 
 const config = bootOrExit("invalid configuration", () => loadConfig());
-// `onerror` is where the SDK reports every request it refuses (a 2025-era client's handshake,
-// a malformed envelope) and every write failure; without it stderr, which an IDE shows as the
+// `onerror` is where the SDK reports every request it refuses (a malformed envelope,
+// an unknown version) and every write failure; without it stderr, which an IDE shows as the
 // server log, stays empty while a client is being turned away.
 const handle = serveStdio(() => createServer({ config }), {
-  legacy: "reject",
+  legacy: "serve",
   onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
 });
 

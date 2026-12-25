@@ -5,17 +5,18 @@
  * from the environment and listens; nothing here reads `process.env` or binds a
  * socket.
  *
- * Protocol: 2026-07-28 only (`legacy: "reject"`). Every request is
- * self-contained — the SDK's per-request handler builds a fresh server for each
- * one, there is no session and no handshake — so any replica can answer any
- * request and the server scales horizontally with no sticky routing.
+ * Protocol: 2026-07-28, and the 2025 revisions for clients that still open with
+ * `initialize` (`legacy: "stateless"`). Either way the SDK builds a fresh server
+ * for each request and keeps no session, so any replica can answer any request and
+ * the server scales horizontally with no sticky routing. A 2025-era request cannot
+ * be asked anything back, so the write tool refuses it.
  *
  * What the SDK owns and what stays here:
  *   - `createMcpExpressApp` validates `Host` (DNS-rebinding protection) and
  *     `Origin`, and parses JSON bodies. `allowedHosts` must be spelled out for a
  *     non-loopback bind; the loopback defaults cover local use.
- *   - `createMcpHandler` answers every verb on the endpoint and refuses 2025-era
- *     traffic, so the hand-written 405s and session plumbing are gone.
+ *   - `createMcpHandler` answers every verb on the endpoint, so there are no
+ *     hand-written 405s and no session plumbing.
  *   - The bearer gate, CORS response headers and the in-flight cap are product
  *     decisions the SDK does not make, and remain plain middleware.
  *
@@ -358,7 +359,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // stateless reads, so there is nothing to carry across calls and no way for one
   // caller's token to be seen by another's server. The configured `apiToken` is
   // never used here: a hosted server holds none.
-  // `onerror` fires for every request the handler refuses — a 2025-era client,
+  // `onerror` fires for every request the handler refuses — an unknown version,
   // a stray GET — as well as for genuine faults. Those refusals are the caller's
   // problem, answered with a diagnosable JSON-RPC error, so they are a warning
   // here rather than an error that would page someone.
@@ -371,7 +372,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       return createServer({ config: { ...config, apiToken: token, hosted: true } });
     },
     {
-      legacy: "reject",
+      legacy: "stateless",
       onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
     },
   );
@@ -380,7 +381,15 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   });
   // `createMcpExpressApp` already parsed the JSON body; hand it over rather than
   // re-reading a consumed stream.
-  sdkApp.all("/mcp", (req, res) => void node(req, res, req.body));
+  sdkApp.all("/mcp", (req, res) => {
+    // The 2025 path would run every message of a JSON-RPC batch at once, all in the one
+    // in-flight slot the request holds, so the caps above would no longer bound the work.
+    if (Array.isArray(req.body)) {
+      refuse(res, 400, -32600, "Batched requests are not accepted; send one message per request.");
+      return;
+    }
+    void node(req, res, req.body);
+  });
 
   // Last in the chain. Without it Express answers a thrown error — most often a
   // malformed JSON body rejected by the SDK's parser — with its HTML error page,

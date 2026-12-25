@@ -1,16 +1,16 @@
 # MCP protocol posture
 
 Where this server sits against the Model Context Protocol specification.
-Reviewed **2026-09-05**.
+Reviewed **2026-12-25**.
 
 ## TL;DR
 
 | | |
 | --- | --- |
-| **Protocol revision we speak** | **`2026-07-28`** — and only that |
+| **Protocol revision we speak** | **`2026-07-28`** |
 | **SDK** | `@modelcontextprotocol/server` **2.3.x** / `express` **2.0.x** / `node` **2.1.x** (the v2 packages; exact versions are in `package.json`) |
-| **2025-era clients** | **Refused** (`legacy: "reject"` on both transports), with a `-32022 Unsupported protocol version` error naming the one revision we support |
-| **Why no compatibility shim** | There are no installed users to keep working, and a server that half-serves two eras is two servers to test |
+| **2025-era clients** | **Served** (`legacy: "serve"` on stdio, `"stateless"` on HTTP) through the SDK, with the revisions it supports |
+| **Why both eras** | Mainstream clients still open with `initialize` in some versions or settings; refusing them meant they could not connect |
 
 ## "Is MCP 2 a thing?"
 
@@ -47,6 +47,16 @@ revision*. We are on both, as of 2026-09-05.
 
 Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
 
+## 2025-era clients
+
+- The same factory, tools and HTTP bearer gate serve both eras.
+- HTTP keeps no session: each request gets a fresh server, `GET`/`DELETE` are `405`, and the
+  server cannot ask the client anything. JSON-RPC batch arrays are refused, because the SDK
+  would run every message at once inside one in-flight slot.
+- `arkwarden_remediate` reads the client's capabilities from the `2026-07-28` request envelope,
+  so on an older connection (either transport) it refuses and dispatches nothing.
+- `test/httpApp.test.ts` and `test/stdio.test.ts` cover both eras.
+
 ## How the migration was done (2026-09-05)
 
 `@modelcontextprotocol/sdk@1.30.0` → the v2 packages. What actually changed:
@@ -68,7 +78,8 @@ Source: [Key Changes — 2026-07-28](https://modelcontextprotocol.io/specificati
   through `@modelcontextprotocol/client` pinned to `2026-07-28`
   (`versionNegotiation: { mode: { pin } }`). The client's default negotiation is
   the 2025 connect sequence, which this server refuses — the test asserts that
-  refusal explicitly so a silently re-enabled legacy path cannot pass.
+  refusal explicitly so a silently re-enabled legacy path cannot pass. (Older clients have
+  been served again since 2026-12-25; see above.)
 
 Nothing from the v1 line remains: no `StreamableHTTPServerTransport`, no
 `StdioServerTransport`, no `sessionIdGenerator`, no `/server-legacy` shim.
@@ -110,6 +121,3 @@ Things worth not regressing:
   `src/tools/shared.ts` converts any throw into an `isError` result.
 - **We expose no resources, prompts, roots, sampling or logging** — which is why
   most of the 2026-07-28 removals and deprecations pass us by entirely.
-- **Legacy stays rejected.** Turning `legacy` to `"stateless"` would serve 2025-era
-  clients again; do that only as a deliberate decision with its own tests, never
-  as a quick fix for a client that has not upgraded.
