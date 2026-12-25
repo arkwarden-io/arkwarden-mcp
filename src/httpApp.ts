@@ -85,6 +85,10 @@ export interface HttpAppOptions {
    *  whatever tokens it sends, so a caller holding several valid tokens cannot take every
    *  slot either. Default half of `maxInflight`, at least one. */
   maxInflightPerAddress?: number;
+  /** Cap on simultaneous in-flight /mcp requests for ONE organisation (the `org_id` the Cloud
+   *  names for the token), however many tokens and addresses it uses. Default half of
+   *  `maxInflight`, at least one. */
+  maxInflightPerOrganisation?: number;
   /** Reverse proxies in front of this server (default 0: no forwarded header is read).
    *  With N > 0 a request's address for the per-address token-check limit is the Nth entry
    *  from the right of `X-Forwarded-For`; see `clientAddress`. */
@@ -111,6 +115,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   const maxInflightPerAddress = Math.min(
     maxInflight,
     options.maxInflightPerAddress ?? Math.max(1, Math.ceil(maxInflight / 2)),
+  );
+  const maxInflightPerOrganisation = Math.min(
+    maxInflight,
+    options.maxInflightPerOrganisation ?? Math.max(1, Math.ceil(maxInflight / 2)),
   );
   const trustedProxyHops = options.trustedProxyHops ?? 0;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS;
@@ -274,17 +282,23 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   // share of the slots, so a single caller (or a script gone wrong) cannot starve
   // the others; the share is counted by a hash of the token, never the token.
   // The same goes for one address, however many tokens it holds: a principal with several
-  // valid tokens would otherwise take every slot with stalled bodies.
+  // valid tokens would otherwise take every slot with stalled bodies. And for one
+  // organisation, however many tokens it has made and wherever it calls from.
   let inflight = 0;
   const inflightByClient = new Map<string, number>();
   const inflightByAddress = new Map<string, number>();
+  const inflightByOrganisation = new Map<string, number>();
   const release = (map: Map<string, number>, key: string): void => {
     const left = (map.get(key) ?? 1) - 1;
     if (left > 0) map.set(key, left);
     else map.delete(key);
   };
   app.use("/mcp", (req, res, next) => {
-    const client = tokenKey((req as AuthedRequest).auth?.token ?? "");
+    const token = (req as AuthedRequest).auth?.token ?? "";
+    const client = tokenKey(token);
+    // Held with the accepted answer the gate above has just read or written.
+    const organisation = verifier.organisationOf(token) ?? client;
+    const ours = inflightByOrganisation.get(organisation) ?? 0;
     const mine = inflightByClient.get(client) ?? 0;
     // A caller that hung up while its token was being checked has already had its
     // 'close' event, which would never fire again: counting it would hold a slot for
@@ -311,9 +325,16 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       });
       return;
     }
+    if (ours >= maxInflightPerOrganisation) {
+      refuse(res, 429, -32000, "Too many concurrent requests for this organisation; wait for one to finish.", {
+        "Retry-After": "1",
+      });
+      return;
+    }
     inflight += 1;
     inflightByClient.set(client, mine + 1);
     inflightByAddress.set(address, fromAddress + 1);
+    inflightByOrganisation.set(organisation, ours + 1);
     // A slot costs the same whether or not the body ever arrives, so the body gets a deadline
     // of its own: a caller that trickles it (or declares a large one and stops) is answered
     // 408 and cut off, rather than holding the slot until the request timeout.
@@ -328,6 +349,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       inflight -= 1;
       release(inflightByClient, client);
       release(inflightByAddress, address);
+      release(inflightByOrganisation, organisation);
     });
     next();
   });

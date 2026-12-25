@@ -99,6 +99,13 @@ const MAX_INFLIGHT_PER_ADDRESS = parsePositiveInt(
   "ARKWARDEN_MCP_MAX_INFLIGHT_PER_ADDRESS",
 );
 
+// One organisation's share, whatever tokens and addresses it uses (default half, at least one).
+const MAX_INFLIGHT_PER_ORGANISATION = parsePositiveInt(
+  process.env.ARKWARDEN_MCP_MAX_INFLIGHT_PER_ORGANISATION,
+  Math.max(1, Math.ceil(MAX_INFLIGHT / 2)),
+  "ARKWARDEN_MCP_MAX_INFLIGHT_PER_ORGANISATION",
+);
+
 // Time a request has to send its whole body once it holds a slot (default 10 s).
 const BODY_TIMEOUT_MS = parsePositiveInt(
   process.env.ARKWARDEN_MCP_BODY_TIMEOUT_MS,
@@ -134,6 +141,7 @@ const { app, close } = bootOrExit("invalid HTTP transport configuration", () =>
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: MAX_INFLIGHT_PER_CLIENT,
     maxInflightPerAddress: MAX_INFLIGHT_PER_ADDRESS,
+    maxInflightPerOrganisation: MAX_INFLIGHT_PER_ORGANISATION,
     bodyTimeoutMs: BODY_TIMEOUT_MS,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
     tokenCheck: { maxChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE },
@@ -157,6 +165,7 @@ const httpServer = app.listen(PORT, BIND_ADDRESS, () => {
     maxInflight: MAX_INFLIGHT,
     maxInflightPerClient: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_CLIENT),
     maxInflightPerAddress: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_ADDRESS),
+    maxInflightPerOrganisation: Math.min(MAX_INFLIGHT, MAX_INFLIGHT_PER_ORGANISATION),
     bodyTimeoutMs: BODY_TIMEOUT_MS,
     maxTokenChecksPerAddressPerMinute: MAX_TOKEN_CHECKS_PER_ADDRESS_PER_MINUTE,
     trustedProxyHops: TRUSTED_PROXY_HOPS,
