@@ -191,10 +191,13 @@ driven by [Conventional Commits](https://www.conventionalcommits.org/):
   that bumps the version and updates `CHANGELOG.md`.
 - The tests run first (the `test` job, which the release job needs), so a failing
   build or test leaves no release or tag behind.
-- Merging that PR cuts a GitHub release + git tag, which triggers two guarded jobs:
+- Merging that PR cuts a GitHub release + git tag, which triggers three guarded jobs:
   **build** (`npm ci --ignore-scripts` and `npm run build`, with no OIDC token) uploads
-  `dist/`, then **publish** (the job that publishes the package, and it installs nothing)
-  downloads it and runs `npm publish --access public`.
+  `dist/`, **rebuild** repeats it on a second runner and passes on only a digest, then
+  **publish** (the job that publishes the package, and it installs nothing) downloads
+  `dist/`, stops unless it matches that digest, and runs `npm publish --access public`.
+  This catches output that differs between builds, not a change both builds make alike
+  (such as one from the locked compiler).
 
 After **publish**, a **publish-registry** job lists the new version in the official [MCP registry](https://registry.modelcontextprotocol.io) as `io.github.arkwarden-io/arkwarden-mcp` (GitHub OIDC, a pinned and cosign-verified `mcp-publisher`). `server.json` is bumped by release-please with the package version, and the registry accepts a version only if its npm package carries the matching `mcpName`.
 

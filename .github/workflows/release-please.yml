@@ -75,6 +75,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      dist_sha256: ${{ steps.digest.outputs.dist_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,12 +85,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
 
       # Pure TypeScript: nothing here needs a dependency's install script.
       - run: npm ci --ignore-scripts
 
       - run: npm run build
+
+      - name: Digest dist/
+        id: digest
+        run: |
+          set -euo pipefail
+          echo "dist_sha256=$(find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -97,9 +104,45 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The same build again, on a second runner, keeping only the digest of `dist/`.
+  # `publish` uploads nothing unless the downloaded `dist/` matches it, so output that
+  # differs from one build to the next (tampering that depends on the runner, the job or
+  # something fetched while building) stops the release. It cannot see a change that both
+  # builds make alike, such as one from the locked compiler. Keep its steps the same as
+  # `build`'s; `test/releaseWorkflow.test.ts` compares them.
+  rebuild:
+    name: rebuild package
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      dist_sha256: ${{ steps.digest.outputs.dist_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Pure TypeScript: nothing here needs a dependency's install script.
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      - name: Digest dist/
+        id: digest
+        run: |
+          set -euo pipefail
+          echo "dist_sha256=$(find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
   publish:
     name: publish to npm
-    needs: [release-please, build]
+    needs: [release-please, build, rebuild]
     if: ${{ github.ref == 'refs/heads/main' && needs.release-please.outputs.release_created == 'true' }}
     # Protected environment: main only. The npm trusted publisher requires this environment.
     # No npm token is stored anywhere: the first publish of a package name is made by hand.
@@ -123,6 +166,16 @@ jobs:
         with:
           name: dist
           path: dist/
+
+      - name: Compare dist/ with the second build
+        env:
+          REBUILT_DIST_SHA256: ${{ needs.rebuild.outputs.dist_sha256 }}
+        run: |
+          set -euo pipefail
+          actual="$(find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          if [ "$actual" != "$REBUILT_DIST_SHA256" ]; then
+            echo "::error::dist/ (${actual}) is not what the second build made (${REBUILT_DIST_SHA256:-none})"; exit 1
+          fi
 
       # npm's OIDC exchange landed in 11.5.1. Node 24 ships a newer npm, so this is an
       # assertion rather than an install: `npm i -g npm@latest` would put an unpinned,
