@@ -15,10 +15,10 @@ Do not edit it by hand.
 | @gar/promise-retry | 1.0.3 | MIT |
 | @hono/node-server | 2.1.11 | MIT |
 | @isaacs/nonrecursive-glob-match | 1.1.9 | BlueOak-1.0.0 |
-| @modelcontextprotocol/core | 2.5.0 | Apache-2.0 |
-| @modelcontextprotocol/express | 2.0.2 | Apache-2.0 |
-| @modelcontextprotocol/node | 2.1.2 | Apache-2.0 |
-| @modelcontextprotocol/server | 2.5.0 | Apache-2.0 |
+| @modelcontextprotocol/core | 2.6.0 | Apache-2.0 |
+| @modelcontextprotocol/express | 2.0.3 | Apache-2.0 |
+| @modelcontextprotocol/node | 2.1.3 | Apache-2.0 |
+| @modelcontextprotocol/server | 2.6.0 | Apache-2.0 |
 | @opentelemetry/api | 1.9.1 | Apache-2.0 |
 | @sigstore/bundle | 5.0.1 | Apache-2.0 |
 | @sigstore/core | 4.0.2 | Apache-2.0 |
@@ -235,7 +235,7 @@ software or this license, under any kind of legal claim.***
 
 ---
 
-## @modelcontextprotocol/core 2.5.0
+## @modelcontextprotocol/core 2.6.0
 
 Licence: Apache-2.0
 Source: https://github.com/modelcontextprotocol/typescript-sdk
@@ -463,7 +463,7 @@ the full license text.
 
 ---
 
-## @modelcontextprotocol/express 2.0.2
+## @modelcontextprotocol/express 2.0.3
 
 Licence: Apache-2.0
 Source: https://github.com/modelcontextprotocol/typescript-sdk
@@ -691,7 +691,7 @@ the full license text.
 
 ---
 
-## @modelcontextprotocol/node 2.1.2
+## @modelcontextprotocol/node 2.1.3
 
 Licence: Apache-2.0
 Source: https://github.com/modelcontextprotocol/typescript-sdk
@@ -919,7 +919,7 @@ the full license text.
 
 ---
 
-## @modelcontextprotocol/server 2.5.0
+## @modelcontextprotocol/server 2.6.0
 
 Licence: Apache-2.0
 Source: https://github.com/modelcontextprotocol/typescript-sdk
