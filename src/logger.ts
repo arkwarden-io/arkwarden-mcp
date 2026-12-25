@@ -10,8 +10,8 @@
 type Level = "debug" | "info" | "warn" | "error";
 
 // The full ladder: these names are also the accepted values of
-// ARKWARDEN_MCP_LOG_LEVEL. `warn` is what a refused request logs at (a 2025-era
-// client, a stray GET — the caller's fault, answered with a JSON-RPC error), and
+// ARKWARDEN_MCP_LOG_LEVEL. `warn` is what a refused request logs at (an unknown
+// protocol version, a stray GET — the caller's fault, answered with a JSON-RPC error), and
 // it is how `scripts/smoke.mjs` silences the startup lines without hiding a real
 // failure.
 const LEVEL_ORDER: Record<Level, number> = {

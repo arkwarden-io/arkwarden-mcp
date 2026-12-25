@@ -14,8 +14,8 @@ const transport = new StdioClientTransport({
   },
 });
 
-// Pinned to the revision the server speaks: the client's default negotiation
-// is the 2025 connect sequence, which `legacy: "reject"` refuses.
+// Pinned to the current revision: the client's default negotiation is the 2025
+// connect sequence, which the tests cover.
 const client = new Client(
   { name: "smoke", version: "0.0.0" },
   { versionNegotiation: { mode: { pin: "2026-07-28" } } },

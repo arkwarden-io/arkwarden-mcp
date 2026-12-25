@@ -184,7 +184,7 @@ export function registerRemediate(
         if (!canAskUser(ctx?.mcpReq?.envelope)) {
           return fail(
             "arkwarden_remediate dispatches only after the user confirms it, and this MCP client cannot ask the user " +
-              "(it does not declare form elicitation). Nothing was dispatched: use a client that supports elicitation, " +
+              "(it does not declare form elicitation, or it connected with an older protocol version). Nothing was dispatched: use a client that supports elicitation on 2026-07-28, " +
               "or the Remediate button in the ArkWarden dashboard.",
           );
         }

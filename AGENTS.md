@@ -6,12 +6,12 @@ Cloud posture. Two transports: stdio (`src/stdio.ts`, the published `bin`) and s
 (`src/http.ts`). AGPL-3.0-only. Published to npm as `@arkwarden/mcp`. Tool surface and
 env vars: [README.md](README.md).
 
-**Protocol `2026-07-28` only, `legacy: "reject"` on both transports** — a decision, recorded in
-[MCP-PROTOCOL.md](MCP-PROTOCOL.md). Don't flip it to `"stateless"` to placate a client that has
-not upgraded; that re-adds a second era to test. Tool schemas are `z.object(...)` (any Standard
-Schema with JSON output works; raw shapes are the deprecated v1 overload). The SDK's own
-`Client` defaults to the 2025 connect sequence, so tests and `scripts/smoke.mjs` pin it:
-`versionNegotiation: { mode: { pin: "2026-07-28" } }`.
+**Protocol `2026-07-28`, plus the 2025 `initialize` handshake** (`legacy: "serve"` on stdio,
+`"stateless"` on HTTP), recorded in [MCP-PROTOCOL.md](MCP-PROTOCOL.md). Keep HTTP batches
+refused and the write tool closed to 2025-era connections. Tool schemas are `z.object(...)`
+(any Standard Schema with JSON output works; raw shapes are the deprecated v1 overload). The
+SDK's own `Client` defaults to the 2025 connect sequence, so to test the current revision pin
+it: `versionNegotiation: { mode: { pin: "2026-07-28" } }`.
 
 **Not to be confused with the ArkWarden Refactor's local `arkwarden mcp` command** in
 `../arkwarden-refactor`. That one runs the Terraform scanners on a working tree. This one reads
@@ -76,11 +76,11 @@ read-only; a second write path is a design decision, not an implementation detai
 extraction) and `test/httpSecurity.test.ts` pins them.
 `src/httpApp.ts` builds the Express app from explicit options (`http.ts` only resolves those
 from the environment and listens): `createMcpExpressApp` owns Host/Origin validation and the
-JSON body, `createMcpHandler` owns the endpoint (every verb, per-request server, legacy
-refusal), and the bearer gate, CORS response headers and in-flight cap are ours as plain
+JSON body, `createMcpHandler` owns the endpoint (every verb, per-request server, both
+protocol eras), and the bearer gate, CORS response headers and in-flight cap are ours as plain
 middleware. `test/httpApp.test.ts` drives it on a real loopback socket with the v2 `Client` —
 bearer gate, forged Host, in-flight cap, CORS, a `tools/list` naming every tool, the
-explicit refusal of a 2025-era `initialize`, and two clients with different tokens against a
+2025-era handshake, and two clients with different tokens against a
 stand-in Cloud. Keep the app free of `process.env` so that test
 stays possible. `npm run test:coverage` is the suite with coverage floors. It runs under c8
 `--all`, so a file no test loads counts as 0% rather than vanishing from the total — that is
