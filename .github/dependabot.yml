@@ -44,6 +44,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The image stays on the Node major CI tests (24): move both together, by hand.
+    ignore:
+      - dependency-name: "docker/library/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
