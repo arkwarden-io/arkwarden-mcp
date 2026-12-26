@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.7](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.6...v0.2.7) (2026-12-26)
+
+
+### Features
+
+* **http:** cap how many requests one organisation may have in flight ([#68](https://github.com/arkwarden-io/arkwarden-mcp/issues/68)) ([7517f2b](https://github.com/arkwarden-io/arkwarden-mcp/commit/7517f2b47555ec0617c2642d9d1ca59bcad79529fe5fffea6c8f7f86d88d752f))
+
+
+### Bug Fixes
+
+* connect clients that still open with the 2025 initialize handshake ([#69](https://github.com/arkwarden-io/arkwarden-mcp/issues/69)) ([8402464](https://github.com/arkwarden-io/arkwarden-mcp/commit/8402464e753d08f0a2c5a1105f6cef2d02596cf870412a8c9b9c40ec122d0266))
+
+
+### Documentation
+
+* **readme:** name the page where an API token is made ([#66](https://github.com/arkwarden-io/arkwarden-mcp/issues/66)) ([c9dfcdf](https://github.com/arkwarden-io/arkwarden-mcp/commit/c9dfcdf48d1b5dd368c3f2f804c8d10bd9a9ff61998b87afb2690cf7d78e8e89))
+* **security:** add safe harbour for good-faith research ([#58](https://github.com/arkwarden-io/arkwarden-mcp/issues/58)) ([141cdad](https://github.com/arkwarden-io/arkwarden-mcp/commit/141cdad5b2bd6a4d22125165287bbb7fdb5d9b5531798748efa337e530188129))
+
 ## [0.2.6](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.5...v0.2.6) (2026-12-23)
 
 
