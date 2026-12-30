@@ -61,6 +61,16 @@ describe("ci.yml and the private sibling token", () => {
     }
   });
 
+  it("installs and runs nothing on the runner of a job that holds the token", () => {
+    for (const [name, text] of jobs()) {
+      if (!text.includes("create-github-app-token")) continue;
+      assert.doesNotMatch(text, /actions\/setup-node|pnpm\/action-setup/, `${name} sets up a toolchain on the runner`);
+      // what `docker run ... sh -c '...'` is given runs inside the container
+      const onRunner = text.replace(/ sh -ceu '[^']*'/g, "");
+      assert.doesNotMatch(onRunner, /\b(npm|npx|pnpm|yarn|corepack|node|pip)\s+(?!siblings)[a-z-]/, `${name} runs on the runner`);
+    }
+  });
+
   it("still has a job that mints the token, so the contract tests run somewhere", () => {
     assert.ok([...jobs().values()].some((text) => text.includes("create-github-app-token")));
   });
