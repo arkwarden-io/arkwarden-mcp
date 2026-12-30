@@ -39,6 +39,8 @@ interface DispatchResponse {
   count: number;
   severityThreshold: string | null;
   statusPath: string;
+  /** Findings not sent because their file has another fix, sent now or in progress; an older Cloud does not send it. */
+  leftOut?: string[];
 }
 
 // Only the fields this tool consumes — the route also returns `mode` and
@@ -71,7 +73,7 @@ const dispatchInput = {
     .min(1)
     .max(20)
     .describe(
-      "The concern ids to remediate (at most 20) — the `concernId` field from arkwarden_findings. Each becomes one focused fix PR. Server-side, only OPEN (failing, non-suppressed) findings with no run already in flight are actually dispatched.",
+      "The concern ids to remediate (at most 20) — the `concernId` field from arkwarden_findings. One call sends at most one finding per file, the most severe, and none for a file whose fix is still in progress: the others are named in `leftOut`. Each one sent gets its own focused fix PR. On the Free plan, pass one id per call. Server-side, only OPEN (failing, non-suppressed) findings with no run already in flight are actually dispatched.",
     ),
 } as const;
 
@@ -87,6 +89,11 @@ const dispatchOutput = {
     .describe("The concern ids actually dispatched (server-selected)."),
   count: z.number(),
   severityThreshold: z.string().nullable(),
+  leftOut: z
+    .array(z.string())
+    .describe(
+      "Concern ids not sent because their file has another fix, sent now or still in progress. Nothing queues them: dispatch them again after that file's PR is merged or closed.",
+    ),
 } as const;
 
 const statusInput = {
@@ -161,8 +168,10 @@ export function registerRemediate(
       title: "arkwarden: remediate findings (opens a PR)",
       description:
         "Dispatch an ArkWarden remediation run for specific open findings — the IDE-native equivalent of " +
-        "the dashboard Remediate button. Pass the concern ids from arkwarden_findings; ArkWarden opens ONE " +
-        "fix PR per concern for a human to review (it NEVER merges). Then poll arkwarden_remediation_status " +
+        "the dashboard Remediate button. Pass the concern ids from arkwarden_findings; the run may open a fix " +
+        "PR for each concern sent, for a human to review (it NEVER merges). One call sends at most one " +
+        "concern per file, none for a file whose fix is still in progress, and names the others in leftOut: nothing queues them, so dispatch them again after " +
+        "that file's PR is merged or closed. The repository's open pull request limit applies. On the Free plan, pass one concern id per call. Then poll arkwarden_remediation_status " +
         "with the returned id. Requires an org token with the remediate:write scope and the ArkWarden " +
         "GitHub App installed on the org. Private repos need a paid plan. At most 20 concern ids a call. " +
         "Before dispatching, the server asks the USER to confirm the repository and the number of findings " +
@@ -195,7 +204,8 @@ export function registerRemediate(
               mode: "form",
               message:
                 `Dispatch an ArkWarden remediation run on ${owner}/${repo} for ${n} finding${n === 1 ? "" : "s"}? ` +
-                "ArkWarden opens one fix PR per finding for review; nothing is merged.",
+                "At most one finding per file is sent, and any others are left out. ArkWarden may open a fix PR for each " +
+                "finding sent, within the repository's open pull request limit; nothing is merged.",
               requestedSchema: confirmationSchema,
             }),
           },
@@ -231,11 +241,16 @@ export function registerRemediate(
             : (data.concernIds?.length ?? 0),
         severityThreshold:
           data.severityThreshold == null ? null : cleanText(String(data.severityThreshold), MAX_IDENTIFIER_CHARS),
+        leftOut: cleanList(data.leftOut),
       };
+      const left = structured.leftOut.length
+        ? ` Not sent: ${structured.leftOut.join(", ")}. A call sends one finding per file, and nothing queues the rest: ` +
+          "dispatch them again after that file's PR is merged or closed."
+        : "";
       const summary =
         `Dispatched a remediation run for ${owner}/${repo}: ${structured.count} finding` +
         `${structured.count === 1 ? "" : "s"} (id ${structured.remediationId}). ` +
-        `It will open a PR for review — poll arkwarden_remediation_status with this id.`;
+        `It may open a fix PR for each, for review. Poll arkwarden_remediation_status with this id; it follows the first PR only.${left}`;
       return ok(summary, structured);
     }),
   );
@@ -252,8 +267,8 @@ export function registerRemediationStatus(
       title: "arkwarden: remediation status",
       description:
         "Poll the lifecycle of a remediation dispatched via arkwarden_remediate. Returns the current state " +
-        "(requested → dispatched → open → merged/closed, or failed/timed_out), the PR number + branch once " +
-        "a fix PR is opened, and a `terminal` flag telling you when to stop polling. Requires the " +
+        "(requested → dispatched → open → merged/closed, or failed/timed_out), the PR number + branch of the " +
+        "first fix PR once it is opened (concernIds then lists what that PR covers), and a `terminal` flag telling you when to stop polling. Requires the " +
         "remediate:write scope.",
       inputSchema: z.object(statusInput),
       outputSchema: outputSchemaOf(statusOutput),
