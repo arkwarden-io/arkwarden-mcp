@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.8](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.7...v0.2.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* name the findings arkwarden_remediate leaves out and say which PR the status follows ([#75](https://github.com/arkwarden-io/arkwarden-mcp/issues/75)) ([72a199f](https://github.com/arkwarden-io/arkwarden-mcp/commit/72a199fb0a6e7c9d397825ef0111971a209947d6321db56a19e620639ba6e110))
+* refuse listen streams and bundle folders reached through links ([#76](https://github.com/arkwarden-io/arkwarden-mcp/issues/76)) ([44e8332](https://github.com/arkwarden-io/arkwarden-mcp/commit/44e8332942349223a1fe9c7abc6f0a347f6ef843910ca21004ae497a3c2257dc))
+
 ## [0.2.7](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.6...v0.2.7) (2026-12-28)
 
 
