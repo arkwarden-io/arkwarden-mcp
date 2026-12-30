@@ -124,6 +124,35 @@ describe("arkwarden_verify_keyless confines the directory to its root", () => {
     }
   });
 
+  it("answers every path behind a link out of the root alike, whatever is there", async () => {
+    const outside = tempDir();
+    try {
+      writeFileSync(join(outside.dir, "file"), "x");
+      mkdirSync(join(outside.dir, "folder"));
+      symlinkSync(outside.dir, join(tmp.dir, "via"));
+      const { run } = setup();
+      const answers = new Set<string>();
+      for (const rest of ["missing", "file", "file/child", "folder", "folder/missing"]) {
+        const result = await run({ directory: join(tmp.dir, "via", rest), repository: REPOSITORY });
+        assert.equal(result.isError, true, rest);
+        answers.add(result.content[0]!.text);
+      }
+      assert.equal(answers.size, 1, [...answers].join(" | "));
+    } finally {
+      outside.cleanup();
+    }
+  });
+
+  it("lists no sub-directory or link names when there is no SHA256SUMS", async () => {
+    mkdirSync(join(tmp.dir, "client-folder"));
+    symlinkSync("client-folder", join(tmp.dir, "link-name"));
+    const { run } = setup();
+    const result = await run({ directory: tmp.dir, repository: REPOSITORY });
+    const files = result.structuredContent?.files as { unsafe: string[]; extra: string[] };
+    assert.deepEqual([files.unsafe, files.extra], [[], []]);
+    assert.doesNotMatch(JSON.stringify(result), /client-folder|link-name/);
+  });
+
   it("lists no file names when there is no SHA256SUMS to compare them with", async () => {
     writeFileSync(join(tmp.dir, "just-a-file.txt"), "x");
     const { run } = setup();

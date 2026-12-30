@@ -82,5 +82,6 @@ test("matches the sibling repo's copy byte-for-byte", (t) => {
   } catch {
     return siblingMissing(t, "arkwarden-packages is not checked out beside this repo");
   }
-  assert.equal(sibling, own);
+  // A boolean: the sibling is a private repository and this log is public.
+  assert.ok(sibling === own, "the sibling's copy of contracts/content-hash.json differs from this one");
 });

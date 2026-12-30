@@ -55,14 +55,16 @@ test("accepts one answer of every kind the Cloud names, and nothing without all 
   }
 });
 
+// The route is private source and this log is public, so these assert on a boolean: a failed
+// assert.match prints the whole string it was given.
 test("the Cloud serves whoami with authentication, no scope and a per-organisation limit", (t) => {
   const route = sibling("src/app/api/v1/whoami/route.ts");
   if (route === null) return siblingMissing(t, "arkwarden-cloud is not checked out beside this repo");
-  assert.match(route, /export const GET = withAuth\(/, FIX);
+  assert.ok(/export const GET = withAuth\(/.test(route), FIX);
   // A scope here would turn a real, narrowly scoped token into a 403, which this server
   // reads as "could not be asked".
-  assert.doesNotMatch(route, /\bscope:/, FIX);
-  assert.match(route, /apiJson\(whoami\(ctx\)\)/, FIX);
+  assert.ok(!/\bscope:/.test(route), FIX);
+  assert.ok(/apiJson\(whoami\(ctx\)\)/.test(route), FIX);
   assert.deepEqual(
     [...route.matchAll(/export const (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => m[1]),
     ["GET"],

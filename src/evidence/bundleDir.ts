@@ -43,13 +43,34 @@ function isFilesystemRoot(path: string): boolean {
 const FILESYSTEM_ROOT =
   "The filesystem root is not a usable bundle directory or bundle root. Set ARKWARDEN_MCP_BUNDLE_ROOT to the folder that holds the bundles.";
 
+const LINK_ON_THE_WAY =
+  "The directory is, or is reached through, a symbolic link; name the real directory.";
+
 const OUTSIDE_ROOT =
   "The directory is outside the folder this server may read bundles from. Set ARKWARDEN_MCP_BUNDLE_ROOT to the folder that holds them.";
 
 /**
+ * Refuses `path` at the first symbolic link below `root`, before anything beyond that link is asked
+ * about: an answer from past a link would say what exists outside the root.
+ */
+async function refuseLinkBelow(root: string, path: string): Promise<void> {
+  let step = root;
+  for (const part of relative(root, path).split(sep).filter(Boolean)) {
+    step = join(step, part);
+    let stat: Awaited<ReturnType<typeof lstat>>;
+    try {
+      stat = await lstat(step);
+    } catch (error) {
+      throw new BundleDirectoryError(`The directory could not be read: ${errorCode(error)}.`);
+    }
+    if (stat.isSymbolicLink()) throw new BundleDirectoryError(LINK_ON_THE_WAY);
+  }
+}
+
+/**
  * Lists `directory`. Refuses a path that holds a NUL or a `..` segment, a network-share or device
  * path (`\\host\share`, `\\?\`, `\\.\`), one that does not exist or is not a directory, and one
- * that is itself a symbolic link. The filesystem root is refused as the `root` (or as the directory when
+ * that is itself a symbolic link or, below the `root`, is reached through one. The filesystem root is refused as the `root` (or as the directory when
  * there is none), since it would allow every directory. With a `root`, the directory must be that folder or inside it, both
  * as written and once every link on the way is resolved; a path outside it is refused before the file
  * system is asked about it, so the answer says nothing about what is there.
@@ -70,6 +91,7 @@ export async function listBundleDirectory(directory: string, root?: string): Pro
   // A bundle root of `/` (a server started there) would allow every directory on the machine.
   if (isFilesystemRoot(rootPath ?? path)) throw new BundleDirectoryError(FILESYSTEM_ROOT);
   if (rootPath !== undefined && !isWithin(rootPath, path)) throw new BundleDirectoryError(OUTSIDE_ROOT);
+  if (rootPath !== undefined) await refuseLinkBelow(rootPath, path);
   let stat: Awaited<ReturnType<typeof lstat>>;
   try {
     stat = await lstat(path);
@@ -81,7 +103,7 @@ export async function listBundleDirectory(directory: string, root?: string): Pro
   }
   if (!stat.isDirectory()) throw new BundleDirectoryError("The path is not a directory.");
   if (rootPath !== undefined) {
-    // A link further up the path can lead out of the root although the path reads as inside it.
+    // A second check, on the resolved paths, of what the walk above already refuses.
     let realPath: string;
     let realRoot: string;
     try {
