@@ -237,3 +237,28 @@ test("arkwarden_remediate does not take a confirmation given for other arguments
   }
   assert.equal(posts, 0);
 });
+
+test("arkwarden_remediate names the findings the Cloud left out, and says nothing where it sends none", async () => {
+  const answer = {
+    remediationId: "rem-1",
+    state: "requested",
+    concernIds: ["c-crit"],
+    count: 1,
+    severityThreshold: "critical",
+    statusPath: "/api/repo/acme/core/remediations/rem-1",
+  };
+  const args = { owner: "acme", repo: "core", concernIds: ["c-crit", "c-med"] };
+
+  const left = setup({ postJson: async () => ({ ...answer, leftOut: ["c-med"] }) });
+  const result = await callAnswering(left.get("arkwarden_remediate")!, args);
+  assert.deepEqual(result.structuredContent?.leftOut, ["c-med"]);
+  assert.match(result.content[0]!.text, /Not sent: c-med\./);
+  assert.match(result.content[0]!.text, /one finding per file/);
+
+  // A Cloud that does not send the field.
+  const none = setup({ postJson: async () => answer });
+  const plain = await callAnswering(none.get("arkwarden_remediate")!, args);
+  assert.equal(plain.isError, undefined);
+  assert.deepEqual(plain.structuredContent?.leftOut, []);
+  assert.doesNotMatch(plain.content[0]!.text, /Not sent/);
+});
