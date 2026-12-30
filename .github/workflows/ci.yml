@@ -121,7 +121,8 @@ jobs:
   # CROSS_REPO_APP_CLIENT_ID org variable, key in the CROSS_REPO_APP_KEY org secret), and a
   # job that holds it must never run code a pull request supplies, whoever opened it: a branch
   # of this repository and a dependency update are not trusted with the private source. So this
-  # job runs on a push to main only, from the merged tree, and runs only the contract tests.
+  # job runs on a push to main only, from the merged tree, and runs only the contract tests. It
+  # installs nothing on the runner: dependencies and tests run in a container (below).
   # CROSS_REPO_REQUIRED makes a missing sibling a failure instead of a skip.
   contracts:
     name: contract tests (private siblings)
@@ -133,15 +134,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: arkwarden-mcp
           persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-
-      # Installed before the token exists, so no install script runs while it is live.
-      - run: npm ci --ignore-scripts
 
       - name: Token for the sibling repos
         id: siblings
@@ -157,25 +151,30 @@ jobs:
         with:
           repository: arkwarden-io/arkwarden-packages
           token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/arkwarden-packages
+          path: arkwarden-packages
           persist-credentials: false
       - name: Check out arkwarden-cloud
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: arkwarden-io/arkwarden-cloud
           token: ${{ steps.siblings.outputs.token }}
-          path: .siblings/arkwarden-cloud
+          path: arkwarden-cloud
           persist-credentials: false
-      # The tests look one level above this repo, where checkout cannot write.
-      - name: Place the siblings beside this repo
+      # The key was used above, and a token action's post step still holds it. So nothing is
+      # installed or run on the runner: dependencies and tests run in a container that sees a
+      # copy of the sources and nothing else of the runner (no actions, processes or socket).
+      - name: Run the contract tests in a container
         run: |
-          ln -s "$PWD/.siblings/arkwarden-packages" ../arkwarden-packages
-          ln -s "$PWD/.siblings/arkwarden-cloud" ../arkwarden-cloud
-
-      - name: Contract tests
-        env:
-          CROSS_REPO_REQUIRED: "1"
-        run: node --import tsx --test "test/*-contract.test.ts"
+          work="$RUNNER_TEMP/contracts"
+          mkdir "$work"
+          tar --exclude=.git -cf - arkwarden-mcp arkwarden-packages arkwarden-cloud | tar -xf - -C "$work"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -v "$work:/work" -w /work/arkwarden-mcp \
+            -e HOME=/tmp -e CI=true -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e CROSS_REPO_REQUIRED=1 \
+            node:24-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f sh -ceu '
+              npm ci --ignore-scripts --no-audit --no-fund
+              node --import tsx --test "test/*-contract.test.ts"
+            '
 
   # Mechanically enforce the SHA-pinning the workflows follow by hand: every
   # third-party `uses:` must be a full commit SHA, and the `# vX.Y.Z` comment

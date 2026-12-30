@@ -22,4 +22,4 @@ and scoped to one concern. See CONTRIBUTING.md for the full guide.
 - [ ] New behaviour has a test, and no test was weakened or deleted to go green.
 - [ ] For changes to the HTTP transport, token handling, evidence verification or a tool that writes, I considered the adversarial case.
 - [ ] I did not edit `npm-shrinkwrap.json`, a `version` or `CHANGELOG.md` by hand.
-- [ ] I have read and signed the [CLA](../CLA.md) (the CLA Assistant check will prompt on first PR).
+- [ ] I have read and signed the [CLA](../CLA.md) (the CLA check will prompt on first PR).
