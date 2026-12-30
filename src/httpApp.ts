@@ -373,6 +373,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     },
     {
       legacy: "stateless",
+      // This server publishes no notifications, and an open subscriptions/listen stream would
+      // hold its in-flight slot for as long as the caller liked.
+      maxSubscriptions: 0,
       onerror: (error) => logger.warn("mcp request refused", { error: error.message }),
     },
   );

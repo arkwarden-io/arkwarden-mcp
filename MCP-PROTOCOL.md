@@ -36,7 +36,7 @@ revision*. We are on both, as of 2026-09-05.
 | `initialize`/`notifications/initialized` **removed**; every request carries its protocol version and client identity in `_meta` (SEP-2575) | The SDK validates the envelope; a request without it is refused, not served as legacy |
 | `server/discover` RPC that servers **MUST** implement | Answered by the SDK from the registered tool set |
 | Method and tool names travel in `Mcp-Method` / `Mcp-Name` HTTP headers | Allowed through CORS (`src/httpApp.ts`); nothing else to do |
-| HTTP GET endpoint + `resources/subscribe` replaced by `subscriptions/listen` | No impact — no resources, no subscriptions |
+| HTTP GET endpoint + `resources/subscribe` replaced by `subscriptions/listen` | No resources, no subscriptions. The HTTP server refuses `subscriptions/listen` (`maxSubscriptions: 0`) |
 | SSE resumability (`Last-Event-ID`) **removed** | No impact — no server→client stream |
 | `ping`, `logging/setLevel`, `notifications/roots/list_changed` **removed** | No impact — none used |
 | Results carry a required `resultType`; `tools/list` carries `ttlMs` + `cacheScope` | Emitted by the SDK |

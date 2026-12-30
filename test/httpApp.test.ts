@@ -295,6 +295,40 @@ describe("/mcp — the 2026-07-28 surface", () => {
     assert.match(body.error.message, /capacity/);
   });
 
+  it("ends a subscriptions/listen request at once, so it holds no in-flight slot", async () => {
+    const { url } = await start({ maxInflight: 1 });
+    const res = await fetch(`${url}/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "subscriptions/listen",
+        ...bearer(TOKEN_A),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "subscriptions/listen",
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { name: "listener", version: "0" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+      // A stream left open fails here instead of hanging the suite.
+      signal: AbortSignal.timeout(3000),
+    });
+    assert.match(await res.text(), /Subscription limit reached/);
+    const client = await connect(url);
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, ALL_TOOLS.length);
+    await client.close();
+  });
+
   it("releases the in-flight slot when a request completes", async () => {
     const { url } = await start({ maxInflight: 1 });
     for (let i = 0; i < 3; i += 1) {
