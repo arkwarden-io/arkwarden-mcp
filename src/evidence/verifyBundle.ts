@@ -260,6 +260,10 @@ export async function verifyEvidenceBundle(
   const names = (list: Iterable<string>): string[] =>
     [...list].slice(0, MAX_LISTED).map((name) => clean(name, 128));
   const binding = signature.ok ? signature.binding : null;
+  // Without SHA256SUMS this is not a bundle, and its entry names are not the caller's to learn.
+  const shownUnsafe =
+    listing.entries.get(SUMS_FILE) === "file" ? unsafe : [...unsafe].filter((name) => name === SUMS_FILE);
+
   return {
     verified,
     signatureValid: signature.ok,
@@ -290,7 +294,7 @@ export async function verifyEvidenceBundle(
       extra: names(extra),
       changed: names(changed),
       wrongSize: names(wrongSize),
-      unsafe: names(unsafe),
+      unsafe: names(shownUnsafe),
     },
     issues: issues.slice(0, MAX_ISSUES).map((issue) => clean(issue, MAX_MESSAGE_CHARS)),
   };

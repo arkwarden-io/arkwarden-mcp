@@ -60,7 +60,7 @@ Set via environment variables (see [`.env.example`](./.env.example)):
 | `ARKWARDEN_EVIDENCE_FINGERPRINTS` | *(none)* | The signing-key fingerprint(s) you trust, to confirm evidence provenance. The server has no built-in pin: set this to the key ArkWarden Cloud publishes (see [Where the fingerprint comes from](#use-it-in-an-mcp-client-stdio)), or to a self-hosted deployment's key. |
 | `ARKWARDEN_MCP_LOG_LEVEL` | `info` | Diagnostics threshold on **stderr** (`debug`, `info`, `warn`, `error`). `debug` adds the resolved API URL and whether a token was seen; `warn` or above silences the startup and shutdown lines. |
 | `ARKWARDEN_MCP_ENABLE_WRITE_TOOLS` | *(off)* | Set to `1` or `true` to register the tools that change state in the Cloud (currently `arkwarden_remediate`). Unset, empty, `0` and `false` keep them off; any other value is refused with a warning and also keeps them off. Applies to both transports. |
-| `ARKWARDEN_MCP_BUNDLE_ROOT` | the directory the server was started in | `arkwarden_verify_keyless` (stdio) reads only a bundle directory inside this folder, links resolved. A directory the agent names outside it, or a network-share or device path, is refused without saying what is there. |
+| `ARKWARDEN_MCP_BUNDLE_ROOT` | the directory the server was started in | `arkwarden_verify_keyless` (stdio) reads only a bundle directory inside this folder. A directory reached through a symbolic link below it is refused. A directory the agent names outside it, or a network-share or device path, is refused without saying what is there. |
 | `PORT` | `3010` | HTTP transport only. |
 | `ARKWARDEN_MCP_BIND_ADDRESS` | `127.0.0.1` | HTTP transport bind interface. Set `0.0.0.0` to expose — but then `ARKWARDEN_MCP_ALLOWED_ORIGINS` is **required** (the server refuses to boot without it). |
 | `ARKWARDEN_MCP_ALLOWED_HOSTS` | *(loopback defaults)* | HTTP transport DNS-rebinding Host allow-list, as comma-separated **hostnames** (`mcp.example.com`, `[::1]`). Set it to the hostnames clients dial when binding off loopback. Matching ignores the port, so a `:port` suffix is accepted and dropped. |
@@ -247,8 +247,8 @@ Two trusted-publishing facts that outlive any single release:
 ## Contributor License Agreement
 
 All contributions are accepted under the [Contributor License Agreement](CLA.md), enforced by the
-CLA Assistant workflow ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)). On your first
-pull request the `CLA Assistant` status check asks you to sign by commenting
+CLA workflow ([`.github/workflows/cla.yml`](.github/workflows/cla.yml)). On your first
+pull request the `CLA` status check asks you to sign by commenting
 
 > I have read the CLA Document and I hereby sign the CLA
 
