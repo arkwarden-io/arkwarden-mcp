@@ -1,5 +1,6 @@
 # Streamable HTTP transport image. The stdio transport is normally spawned by an
-# MCP client via `npx`, so this image targets the hostable HTTP entrypoint.
+# MCP client as the installed `arkwarden-mcp` command, so this image targets the
+# hostable HTTP entrypoint.
 #
 # The base is pinned by digest, on the major CI tests (24), so a rebuild cannot pick up a
 # different image under the same tag. Dependabot's docker ecosystem proposes the new digest.
