@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.9](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.8...v0.2.9) (2026-12-31)
+
+
+### Documentation
+
+* install the server once, outside the repository, instead of running it with npx ([#79](https://github.com/arkwarden-io/arkwarden-mcp/issues/79)) ([974e3fc](https://github.com/arkwarden-io/arkwarden-mcp/commit/974e3fcb7eebef10f1e0b0aa9003a5bad43ef12723e781f09aac5ebb0b232a88))
+
 ## [0.2.8](https://github.com/arkwarden-io/arkwarden-mcp/compare/v0.2.7...v0.2.8) (2026-12-30)
 
 
