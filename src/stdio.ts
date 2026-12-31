@@ -3,8 +3,10 @@
  * stdio entrypoint — the transport an IDE (Claude Code, Cursor, Windsurf) spawns.
  *
  * stdout is the JSON-RPC channel; all diagnostics go to stderr (see logger.ts).
- * Register the server as `arkwarden` in an MCP client with:
- *   claude mcp add arkwarden -e ARKWARDEN_API_TOKEN=akw_… -- npx -y -p @arkwarden/mcp arkwarden-mcp
+ * Install it once, from a folder outside your repository:
+ *   npm install --global @arkwarden/mcp
+ * Then register the server as `arkwarden` in an MCP client with:
+ *   claude mcp add arkwarden -e ARKWARDEN_API_TOKEN=akw_… -- arkwarden-mcp
  *
  * Serves the 2026-07-28 protocol revision and, for clients that still open with
  * `initialize`, the 2025 revisions the SDK supports (`legacy: "serve"`). The first

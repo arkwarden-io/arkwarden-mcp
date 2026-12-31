@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "arkwarden": {
-      "command": "npx",
-      "args": ["-y", "-p", "@arkwarden/mcp", "arkwarden-mcp"],
+      "command": "arkwarden-mcp",
       "env": {
         "ARKWARDEN_API_TOKEN": "akw_your_token_here",
         "ARKWARDEN_API_URL": "https://arkwarden.io"

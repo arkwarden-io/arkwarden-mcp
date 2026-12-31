@@ -22,4 +22,4 @@ how to report a vulnerability are in [SECURITY.md](SECURITY.md).
    install of it, and the MCP registry lists the new version.
 7. **Publish the advisory.** Publish the draft advisory, naming the fixed version. Published advisories reach
    the GitHub Advisory Database, which drives Dependabot alerts for everyone who depends on `@arkwarden/mcp`.
-8. **Tell users who pin.** MCP clients configured with an exact version (`npx @arkwarden/mcp@x.y.z`) keep the old one: the advisory names the fixed version and the line to change.
+8. **Tell users to update.** A global install, and an MCP client configured with an exact version (`npx @arkwarden/mcp@x.y.z`), both keep the old one. The advisory names the fixed version. For a global install it gives `npm install --global @arkwarden/mcp@x.y.z`, run from a folder outside the repository, followed by a client restart. For a pinned client it names the line to change.
