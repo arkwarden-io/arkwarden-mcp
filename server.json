@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://arkwarden.io/docs/mcp-cloud",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@arkwarden/mcp",
-      "version": "0.2.8",
+      "version": "0.2.9",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
